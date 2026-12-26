@@ -7,7 +7,7 @@ import { emptyUpdateState, pendingUpdates, tickPluginUpdates, type UpdateState }
 
 import { readSourceTags, writeSourceTags, type SourceTag } from "./sourceTags";
 
-export interface LocalProgress { pluginId: string; mediaId: string; playlistId?: string; episodeId: string; positionSec: number; durationSec?: number; at: number }
+export interface LocalProgress { completed?: boolean; pluginId: string; mediaId: string; playlistId?: string; episodeId: string; positionSec: number; durationSec?: number; at: number }
 export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string; episodeProgress?: EpisodeProgress[] }
 interface WatchMetadata { count: number; catalogue?: WatchCatalogue }
 export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; homeAutoPlay: boolean }

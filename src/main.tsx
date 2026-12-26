@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AppProvider } from "./store";
 import { invoke } from "@tauri-apps/api/core";
+import { initPlaybackLog, installPlaybackPageEvents } from "./playbackDiagnostics";
 
 
 /* 运行期错误统一落到 debug.log，便于自查 */
@@ -17,6 +18,8 @@ window.addEventListener("error", (e) => {
 window.addEventListener("unhandledrejection", (e) => {
   report("reject", String((e.reason && (e.reason.stack || e.reason.message)) || e.reason));
 });
+void initPlaybackLog();
+installPlaybackPageEvents();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

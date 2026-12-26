@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { fmtTime } from "../format";
 import { registerBackHandler } from "../back";
 import { useSeekInput } from "../useSeekInput";
-import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
+import { IPip, IHeart, IHeartF, IDownload, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
 
 type Props = {
   favorite?: boolean; onFavorite?: () => void;
-  mobile?: boolean; onEpisodes?: () => void; onMore?: () => void;
+  onCache?: () => void;
+  mobile?: boolean; inline?: boolean; onEpisodes?: () => void; onMore?: () => void;
   paused: boolean;
   time: number;
   duration: number;
@@ -38,7 +39,7 @@ const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export default function PlayerControls({
-  favorite=false, onFavorite, mobile=false, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+  favorite=false, onFavorite, onCache, mobile=false, inline=false, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -122,6 +123,7 @@ export default function PlayerControls({
     <div ref={boxRef} className={`desktop-controls ${mobile?"hg-mobile-controls":""} ${fullscreen ? "is-fullscreen" : ""} ${visible ? "" : "is-hidden"}`}
       onPointerDown={(e) => e.stopPropagation()}>
       {!mobile&&<div className="hg-player-times"><span>{clock(seek.time)}</span><span>{clock(duration)}</span></div>}
+      {mobile&&!inline&&<div className="hg-player-times is-mobile"><span>{clock(seek.time)}</span><span>{clock(duration)}</span></div>}
       <div className={`desktop-seek ${seekEnabled ? "is-seekable" : ""}`}>
         <div className="desktop-seek-track">
           <span className="desktop-seek-buffer" style={{ width: `${Math.min(1, buffered) * 100}%` }} />
@@ -130,20 +132,26 @@ export default function PlayerControls({
         <input aria-label="播放进度" type="range" {...seek.inputProps} />
       </div>
 
-      {mobile ? <div className="hg-mobile-control-row"><button aria-label="锁定播放控制" onClick={onLock}><ILockF size={22}/></button><button aria-label="全屏" onClick={onFullscreen}><IExpand size={24}/></button></div> : <div className="desktop-control-row">
-        {(onEpisodes || onPrevious) && <button className="player-control" aria-label="上一集" data-tooltip="上一集 PageUp" disabled={!onPrevious} onClick={onPrevious}><INext size={18} className="rotate-180"/></button>}
-        <button className="player-control primary-play" aria-label={paused ? "播放" : "暂停"} data-tooltip={paused ? "播放 Space" : "暂停 Space"} onClick={onToggle}>
+      {mobile ? <div className="hg-mobile-control-row">
+        <button type="button" aria-label={paused ? "继续播放" : "暂停"} onClick={onToggle}>{paused ? <IPlayF size={18}/> : <IPauseF size={18}/>}</button>
+        {inline && <button type="button" aria-label={muted ? "取消静音" : "静音"} onClick={onMute}>{muted ? <IVolMute size={19}/> : <IVol size={19}/>}</button>}
+        {onCache && <button aria-label="离线缓存" title="离线缓存" onClick={onCache}><IDownload size={20}/></button>}
+        <button aria-label="锁定播放控制" onClick={onLock}><ILockF size={22}/></button>
+        <button aria-label="全屏" onClick={onFullscreen}><IExpand size={24}/></button>
+      </div> : <div className="desktop-control-row">
+        {(onEpisodes || onPrevious) && <button className="player-control" aria-label="上一集" title="上一集（↑ / PageUp / 向上滚轮）" data-tooltip="上一集 PageUp" disabled={!onPrevious} onClick={onPrevious}><INext size={18} className="rotate-180"/></button>}
+        <button className="player-control primary-play" aria-label={paused ? "播放" : "暂停"} title={paused ? "播放（Space）" : "暂停（Space）"} data-tooltip={paused ? "播放 Space" : "暂停 Space"} onClick={onToggle}>
           {paused ? <IPlayF size={19} /> : <IPauseF size={18} />}
         </button>
-        {onNext && (
-          <button className="player-control" aria-label={nextTitle} data-tooltip={nextTitle} disabled={nextDisabled} onClick={onNext}>
+        {(onEpisodes || onNext) && (
+          <button className="player-control" aria-label={nextTitle} title={`${nextTitle}（↓ / PageDown / 向下滚轮）`} data-tooltip={nextTitle} disabled={nextDisabled || !onNext} onClick={onNext}>
             <INext size={18} strokeWidth={1.7} />
           </button>
         )}
 
         <div className="player-control-spacer" />
         <div className="player-speed-slot">
-          <button ref={speedButtonRef} type="button" className={`player-control player-speed ${rate !== 1 ? "is-on" : ""}`} aria-label="倍速"
+          <button ref={speedButtonRef} type="button" className={`player-control player-speed ${rate !== 1 ? "is-on" : ""}`} aria-label="倍速" title="播放速度"
             aria-haspopup="menu" aria-expanded={speedOpen} aria-controls={speedMenuId}
             data-tooltip="播放速度" onClick={() => { if (speedOpen) closeSpeedMenu(true); else openSpeedMenu(); }}>
             {Number.isInteger(rate) ? rate.toFixed(1) : rate}x
@@ -160,8 +168,14 @@ export default function PlayerControls({
             </div>
           )}
         </div>
-        <div className="player-volume">
-          <button className="player-control" aria-label={muted ? "开启声音" : "静音"} data-tooltip="静音 M" onClick={onMute}>
+        <div className="player-volume" onWheel={e => {
+          if (!e.deltaY || e.ctrlKey) return;
+          e.stopPropagation();
+          const step = e.deltaY < 0 ? 0.05 : -0.05;
+          const next = Math.max(0, Math.min(1, Number(((muted ? 0 : volume) + step).toFixed(2))));
+          onVolume(next);
+        }}>
+          <button className="player-control" aria-label={muted ? "开启声音" : "静音"} title={muted ? "开启声音（M）· 滚轮调音量" : "静音（M）· 滚轮调音量"} data-tooltip="静音 M" onClick={onMute}>
             {muted || volume === 0 ? <IVolMute size={20} strokeWidth={1.6} /> : <IVol size={20} strokeWidth={1.6} />}
           </button>
           <div className="player-volume-slider">
@@ -170,14 +184,15 @@ export default function PlayerControls({
               onChange={(e) => onVolume(Number(e.target.value))} />
           </div>
         </div>
-        <button className="player-control" aria-label="画中画" data-tooltip="画中画" onClick={onPip}><IPip size={20}/></button>
-        <button className="player-control" aria-label="锁定播放控制" data-tooltip="锁定播放控制" onClick={onLock}><ILockF size={18}/></button>
-        {onFavorite&&<button className={`player-control ${favorite?"is-on":""}`} aria-label={favorite?"取消本地收藏":"本地收藏"} aria-pressed={favorite} data-tooltip={favorite?"取消收藏":"收藏"} onClick={onFavorite}>{favorite?<IHeartF size={20}/>:<IHeart size={20}/>}</button>}
-        {onEpisodes&&<button className="player-control" aria-label="选集" data-tooltip="选集 E" onClick={onEpisodes}><IList size={21}/></button>}
-        <button className="player-control" aria-label={fullscreen ? "退出全屏" : "全屏"} data-tooltip={fullscreen ? "退出全屏 Esc" : "全屏 F"} onClick={onFullscreen}>
+        <button className="player-control" aria-label="画中画" title="画中画" data-tooltip="画中画" onClick={onPip}><IPip size={20}/></button>
+        <button className="player-control" aria-label="锁定播放控制" title="锁定播放控制" data-tooltip="锁定播放控制" onClick={onLock}><ILockF size={18}/></button>
+        {onFavorite&&<button className={`player-control ${favorite?"is-on":""}`} aria-label={favorite?"取消本地收藏":"本地收藏"} title={favorite?"取消收藏（S）":"收藏（S）"} aria-pressed={favorite} data-tooltip={favorite?"取消收藏":"收藏"} onClick={onFavorite}>{favorite?<IHeartF size={20}/>:<IHeart size={20}/>}</button>}
+        {onCache&&<button className="player-control" aria-label="离线缓存" title="离线缓存（D）" data-tooltip="离线缓存 D" onClick={onCache}><IDownload size={19}/></button>}
+        {onEpisodes&&<button className="player-control" aria-label="选集" title="选集（E）" data-tooltip="选集 E" onClick={onEpisodes}><IList size={21}/></button>}
+        <button className="player-control" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏（Esc / F / 双击）" : "全屏（F / 双击）"} data-tooltip={fullscreen ? "退出全屏 Esc" : "全屏 F"} onClick={onFullscreen}>
           {fullscreen ? <ICompress size={19} strokeWidth={1.6} /> : <IExpand size={19} strokeWidth={1.6} />}
         </button>
-        <button className="player-control" aria-label="更多" data-tooltip="更多" onClick={onMore}><IMore size={22}/></button>
+        <button className="player-control" aria-label="更多" title="更多选项" data-tooltip="更多" onClick={onMore}><IMore size={22}/></button>
       </div>}
     </div>
   );

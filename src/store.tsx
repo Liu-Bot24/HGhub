@@ -5,7 +5,7 @@ import type { SourceStart } from "./plugins/sourceMatching";
 export type Tab = "home" | "category" | "search" | "profile";
 export type Theme = "dark" | "light";
 export type ThemePref = Theme | "system";
-export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "media"; pluginId: string; mediaId: string; start?: SourceStart } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
+export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "offline" } | { kind: "offline-play"; jobKey: string } | { kind: "media"; pluginId: string; mediaId: string; start?: SourceStart; openDetail?: boolean } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
 export type Page = PageInput & { key: string };
 function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; } }
 function useApplication() {
@@ -39,9 +39,44 @@ function useApplication() {
     try { localStorage.setItem("hpp.startPage", JSON.stringify(startPage)); localStorage.setItem("hpp.cardColumns", JSON.stringify(cardColumns)); localStorage.setItem("hpp.tabIcons", JSON.stringify(tabIcons)); }
     catch { setError("无法保存应用偏好"); }
   }, [startPage, cardColumns, tabIcons]);
-  useEffect(() => { void invoke<{strict_security:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
+  useEffect(() => {
+    void invoke<{
+      strict_security: boolean;
+      legacy_prefs?: {
+        startPage?: string;
+        cardColumns?: number;
+        muteOnStartup?: boolean;
+        volume?: number;
+        searchHistory?: string[];
+      } | null;
+    }>("app_boot").then(v => {
+      setStrict(v.strict_security);
+      setSecurityReady(true);
+      const legacy = v.legacy_prefs;
+      if (legacy && !localStorage.getItem("hpp.legacyPrefsApplied")) {
+        if (typeof legacy.startPage === "string" && ["home", "search", "category", "profile"].includes(legacy.startPage)) {
+          setStartPage(legacy.startPage as Tab);
+          setTabRaw(legacy.startPage as Tab);
+        }
+        if (typeof legacy.cardColumns === "number" && [0, 4, 5, 6, 7, 8].includes(legacy.cardColumns)) {
+          setCardColumns(legacy.cardColumns);
+        }
+        if (typeof legacy.muteOnStartup === "boolean") {
+          setMuteOnStartup(legacy.muteOnStartup);
+          setMuted(legacy.muteOnStartup);
+        }
+        if (typeof legacy.volume === "number" && Number.isFinite(legacy.volume)) {
+          setVolume(Math.min(1, Math.max(0, legacy.volume)));
+        }
+        if (Array.isArray(legacy.searchHistory) && legacy.searchHistory.length && !localStorage.getItem("hpp.searchHistory")) {
+          try { localStorage.setItem("hpp.searchHistory", JSON.stringify(legacy.searchHistory.slice(0, 20))); } catch { /* ignore */ }
+        }
+        try { localStorage.setItem("hpp.legacyPrefsApplied", "1"); } catch { /* ignore */ }
+      }
+    }).catch(() => setError("无法读取网络设置"));
+  }, []);
   const setStrictSecurity = useCallback(async (strict: boolean) => { setPending(true); try { setStrict(await invoke<boolean>("security_set", { strict })); } finally { setPending(false); } }, []);
-  const setTab = useCallback((tab: Tab) => { setTabRaw(tab); setStack([]); }, []);
+  const setTab = useCallback((tab: Tab) => { setTabRaw(tab); setStack([]); setTheater(false); setClean(false); setFs(false); }, []);
   const push = useCallback((p: PageInput) => setStack(old => [...old, { ...p, key: crypto.randomUUID() }]), []);
   const replace = useCallback((p: PageInput) => setStack(old => [...old.slice(0, -1), { ...p, key: crypto.randomUUID() }]), []);
   const pop = useCallback(() => setStack(old => old.slice(0, -1)), []);

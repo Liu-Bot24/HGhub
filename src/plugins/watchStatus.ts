@@ -20,6 +20,26 @@ export function observedPlaybackStatus(position: number, duration: number | unde
   if (position > 0) return "watched";
 }
 
+/** Return a safe resume timestamp in seconds; completed or near-end records reset to 0 so replaying starts from the beginning. */
+export function resumePosition(
+  progress: { positionSec?: number; durationSec?: number; completed?: boolean } | null | undefined,
+  fallback = 0,
+): number {
+  if (!progress || !Number.isFinite(progress.positionSec) || (progress.positionSec ?? 0) <= 0) {
+    return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+  }
+  const pos = progress.positionSec!;
+  const dur = progress.durationSec;
+  if (dur && Number.isFinite(dur) && dur > 0) {
+    const tailMargin = Math.min(5, dur * 0.1);
+    if (pos >= dur - tailMargin || pos >= dur * 0.95) return 0;
+    if (progress.completed && pos >= dur * 0.9) return 0;
+    return pos;
+  }
+  if (progress.completed) return 0;
+  return pos;
+}
+
 export function buildCatalogue(playlists: Playlist[]): WatchCatalogue {
   const aliases: Record<string, string> = {};
   const regular = playlists.filter(p => !p.kind || p.kind === "main" || p.kind === "dub");

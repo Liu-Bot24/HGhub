@@ -139,7 +139,7 @@
   flex: none;
   gap: 6px;
   overflow-x: auto;
-  padding: 4px 32px 8px;
+  padding: 2px 28px 8px;
   overscroll-behavior-x: contain;
 }
 .hpp-page .source-tag-category-filter button {
@@ -164,7 +164,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 .hpp-category-page .source-tag-category-actions .hpp-content-entries {
   display: flex;
@@ -175,7 +175,7 @@
 .hpp-category-page .source-tag-category-actions .hpp-content-entries:empty { display: none; }
 .source-tag-category-edit {
   flex: none;
-  min-height: 52px;
+  min-height: 40px;
   margin-inline-start: auto;
   white-space: nowrap;
 }

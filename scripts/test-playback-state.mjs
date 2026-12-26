@@ -5,12 +5,13 @@ import { build } from 'esbuild';
 // This is a component logic test, not browser decoding or visual acceptance.
 const bundle = await build({ entryPoints: ['src/components/VideoSurface.tsx'], bundle: true, write: false,
   format: 'esm', platform: 'node', plugins: [{ name: 'media-fixture', setup(build) {
-    build.onResolve({ filter: /^(react|hls\.js)|\/plugins\/(client|playbackTiming)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+    build.onResolve({ filter: /^(react|hls\.js)|\/plugins\/(client|playbackTiming)$|\/playbackDiagnostics$/ }, args => ({ path: args.path, namespace: 'fixture' }));
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
       path === 'react' ? `export const forwardRef=f=>f;export const useRef=v=>globalThis.fixture.useRef(v);export const useEffect=(f,d)=>globalThis.fixture.useEffect(f,d);export const useImperativeHandle=(ref,f)=>{ref.current=f()};` :
       path === 'react/jsx-runtime' ? `export const jsx=(type,props)=>({type,props});export const jsxs=jsx;` :
       path.includes('worker') ? `export default 'worker.js';` :
       path === 'hls.js' ? `export default class Hls{static isSupported(){return false}}` :
+      path.endsWith('playbackDiagnostics') ? `export const mediaResource=()=>'',observeHls=()=>{},usePlayerDiagnostics=()=>({trace(){},requestSeek(){}});` :
       path.endsWith('client') ? `export const pluginCommand=async()=>{};` : `export const playbackTiming=()=>{};` }));
   } }] });
 const { default: Surface } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
@@ -74,8 +75,12 @@ video.fire('play');assert.equal(events.at(-1),'paused','a queued play event cann
 const requests=video.requests.length;video.fire('loadedmetadata');assert.equal(video.requests.length,requests,'metadata must not undo an explicit pause');
 pending.reject(new DOMException('pause','AbortError'));await flush();assert.equal(events.at(-1),'paused');cleanup();
 
-setup();handle.current.play();video.readyState=4;video.fire('playing');video.currentTime=video.duration;video.fire('timeupdate');
-assert.equal(events.filter(event=>event==='ended').length,1,'terminal timeupdate synthesizes a missing end');video.fire('ended');assert.equal(events.filter(event=>event==='ended').length,1,'native ended is deduplicated after the fallback');cleanup();
+setup();handle.current.play();video.readyState=4;video.fire('playing');video.currentTime=video.duration-.2;video.fire('timeupdate');
+assert.equal(events.includes('ended'),false,'do not advance while the last frames are still playing');
+video.currentTime=video.duration;video.fire('timeupdate');
+assert.equal(events.filter(event=>event==='ended').length,1,'terminal timeupdate synthesizes a missing end');video.fire('ended');assert.equal(events.filter(event=>event==='ended').length,1,'native ended is deduplicated after the fallback');
+handle.current.play();video.fire('playing');video.fire('ended');
+assert.equal(events.filter(event=>event==='ended').length,2,'replay can finish again');cleanup();
 
 setup();handle.current.play();const disposed=video.requests.at(-1);cleanup();const before=events.length;
 disposed.reject(new DOMException('gone','NotAllowedError'));await flush();assert.equal(events.length,before);

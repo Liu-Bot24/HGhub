@@ -1,8 +1,11 @@
 mod commands;
+mod custom_covers;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
 mod network_policy;
+mod offline;
+mod playback_log;
 mod plugins;
 #[cfg(desktop)]
 mod window_state;
@@ -57,11 +60,28 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             network_policy::bind_security(&dir);
             hghub_hpp::proxy::bind(&dir);
+            playback_log::bind(&dir);
+            custom_covers::bind(&dir);
+            // Keep the player usable if the offline index cannot be opened.
+            app.manage(offline::Offline::open(dir.join("offline")));
             app.manage(plugins::PluginHost::new(dir.join("hpp")));
             // The WebView registers its playback capabilities before the first
             // plugin command; eager initialization would expose an incorrect env.
             #[cfg(target_os = "macos")]
             macos_titlebar::create_main_window(app)?;
+            #[cfg(target_os = "ios")]
+            if let Some(main) = app.get_webview_window("main") {
+                main.with_webview(|webview| {
+                    use objc2::{msg_send, runtime::AnyObject};
+                    // WKWebView runs on the main thread here. The page uses viewport-fit=cover
+                    // and already applies safe-area insets to its controls.
+                    unsafe {
+                        let view = webview.inner().cast::<AnyObject>();
+                        let scroll: *mut AnyObject = msg_send![view, scrollView];
+                        let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize];
+                    }
+                })?;
+            }
             #[cfg(desktop)]
             window_state::restore(app)?;
             Ok(())
@@ -81,7 +101,22 @@ pub fn run() {
             commands::set_orientation,
             commands::debug_log,
             commands::open_url,
-            commands::open_external_media
+            commands::open_external_media,
+            playback_log::playback_log_status,
+            playback_log::playback_log_set,
+            playback_log::playback_log_write,
+            playback_log::playback_log_read,
+            playback_log::playback_log_export,
+            offline::offline_queue,
+            offline::offline_retry,
+            offline::offline_list,
+            offline::offline_cancel,
+            offline::offline_remove,
+            offline::offline_open_folder,
+            offline::offline_play,
+            custom_covers::custom_covers_list,
+            custom_covers::custom_cover_set,
+            custom_covers::custom_cover_remove
         ])
         .build(tauri::generate_context!())
         .expect("error while building HGhub")

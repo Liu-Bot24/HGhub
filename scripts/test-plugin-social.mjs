@@ -13,7 +13,7 @@ export async function testPluginSocial({ page, dispatch, root, base, output, rep
   };
   const openDetail = async () => {
     await rail.getByRole("button", { name: "我的", exact: true }).click();
-    await page.getByRole("button", {name:"收藏",exact:true}).click();
+    await page.getByRole("navigation",{name:"片库分栏"}).getByRole("button",{name:/^收藏/}).click();
     await page.locator(".hpp-local-entry").filter({ has: page.getByRole("heading", { name: "虚构互动作品", exact: true }) }).getByRole("button", { name: "查看作品", exact: true }).click();
     await playerPanel(page, '详情');
     await page.getByRole("heading", { name: "虚构互动作品", exact: true }).first().waitFor();
@@ -51,7 +51,7 @@ export async function testPluginSocial({ page, dispatch, root, base, output, rep
   await page.getByRole("button", { name: "登录互动账号", exact: true }).click();
   await page.getByText("互动观众", { exact: true }).waitFor();
   await page.getByRole("button", { name: "返回", exact: true }).click();
-  await playerPanel(page, '详情'); await page.locator('.legacy-panel-body').getByRole('button', { name: '云端点赞', exact: true }).click();
+  await playerPanel(page, '详情'); await page.locator('.hg-detail-secondary summary').click(); await page.locator('.hg-detail-secondary').getByRole('button', { name: '云端点赞', exact: true }).click();
   await page.getByRole("button", { name: "取消云端点赞", exact: true }).waitFor();
   await page.getByRole("button", { name: "云端收藏", exact: true }).click();
   await page.getByRole("button", { name: "取消云端收藏", exact: true }).waitFor();

@@ -10,10 +10,15 @@ export const installedTab = page => page.getByRole("navigation", { name: "插件
 export const importTab = page => page.getByRole("navigation", { name: "插件中心分栏" }).getByRole("button", { name: /^导入与(列表)?订阅$/ }).click();
 
 export async function playerPanel(page, panel) {
-  const heading = page.locator('.legacy-panel-heading');
-  if (await heading.count()) await heading.getByRole('button', {name: panel, exact: true}).click();
-  else if (panel === '详情') await page.getByRole('button', {name: /查看详情/}).click();
-  else await page.getByRole('button', {name: panel, exact: true}).click();
+  const button = name => page.getByRole("button", {name,exact:true});
+  if (await page.locator("dialog[open].hg-detail-dialog, dialog[open] .hg-watch-action").count()) {
+    await button("关闭详情").click();
+  }
+  await page.locator(".mode-full").first().hover({force:true});
+  if (await page.locator(".legacy-panel-heading").count()) await button("关闭面板").click();
+  if (panel === "选集") return button(panel).click();
+  await button("更多").click();
+  await page.locator(".hg-more-menu").getByRole("button",{name:panel==="播放设置"?"画质与线路":panel==="详情"?"作品详情":panel,exact:true}).click();
 }
 export async function chooseEpisode(page, name) {
   await playerPanel(page, '选集');

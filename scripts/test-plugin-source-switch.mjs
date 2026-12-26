@@ -29,7 +29,8 @@ export async function testPluginSourceSwitch({ page, dispatch, root, base, outpu
   await page.getByRole("button", { name: "本地收藏", exact: true }).click();
   await page.getByRole("button", { name: "取消本地收藏", exact: true }).waitFor();
   await playerPanel(page, '详情');
-  await page.getByRole("button", { name: "追更", exact: true }).click();
+  await page.getByRole("button", { name: "追更这部作品", exact: true }).click();
+  await page.getByRole("button", { name:"关闭详情", exact:true }).click();
   await pauseAt(2);
   await playerPanel(page, '播放设置'); await page.getByRole('button', { name: '换源', exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "换源 · 跨源合成作品", exact: true });
@@ -83,11 +84,13 @@ export async function testPluginSourceSwitch({ page, dispatch, root, base, outpu
   await page.waitForFunction(old => { const v = document.querySelector("video"); return v?.currentSrc && v.currentSrc !== old && v.currentTime >= 2.5; }, oldSource);
   assert.equal((await inspect(ids[1])).playback.episodeId, "b:ambiguous:two");
   // Return to original via the local library and select a paged candidate.
+  await page.getByRole("button", {name:"返回",exact:true}).click();
   await rail.getByRole("button", { name: "我的", exact: true }).click();
-  const originalCard = page.locator(".hpp-local-entry").filter({ hasText: "原始虚构源" });
+  const originalCard = page.locator(".hpp-local-library .hpp-local-entry").filter({ hasText: "原始虚构源" });
   await originalCard.locator("summary").click();
   await originalCard.getByRole("button", { name: "关联来源", exact: true }).click();
   await originalCard.getByRole("button", { name: /候选虚构源/ }).first().waitFor();
+  await page.keyboard.press("Escape");
   await originalCard.getByRole("button", { name: "查看作品", exact: true }).click();
   await chooseEpisode(page, 'a:actual');
   await page.waitForFunction(() => document.querySelector("video")?.currentTime >= 2.5);
@@ -115,6 +118,7 @@ export async function testPluginSourceSwitch({ page, dispatch, root, base, outpu
     };
   });
   assert.deepEqual(rules, { noSeason: "new", indexOnly: true, conflictingSeason: true, incomplete: true });
+  await page.getByRole("button", {name:"返回",exact:true}).click();
   await rail.getByRole("button", { name: "首页", exact: true }).click();
   for (const id of ids) await operation("remove", { id });
   assert((await associations()).length >= 2, "Uninstall retains local source associations");

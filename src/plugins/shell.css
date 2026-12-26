@@ -4,7 +4,7 @@
 .hpp-header{min-height:76px;padding:20px 24px 14px;border:0;flex-shrink:0}
 .hpp-header h1{font-size:25px;font-weight:750;letter-spacing:-.7px}
 .hpp-header p{opacity:.55;line-height:1.6}
-.hpp-content{max-width:1440px;width:100%;padding:10px 24px 36px}
+.hpp-content{max-width:none;width:100%;margin:0;padding:12px 28px 36px}
 .hpp-page button{border-radius:7px}
 .hpp-page button:active{transform:scale(.98)}
 .hpp-page input[type=checkbox],.hpp-page input[type=radio]{accent-color:var(--p-primary)}

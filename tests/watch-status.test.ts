@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildCatalogue, episodeIdentity, progressByEpisode, workStatus, observedPlaybackStatus } from "../src/plugins/watchStatus.ts";
+import { buildCatalogue, episodeIdentity, progressByEpisode, workStatus, observedPlaybackStatus, resumePosition } from "../src/plugins/watchStatus.ts";
 import type { Playlist } from "../src/plugins/protocol";
 
 const lists: Playlist[] = [
@@ -29,3 +29,12 @@ assert.equal(workStatus(splitRoutes, [...watched, {playlistId: "a", episodeId: "
 assert.equal(workStatus(splitRoutes, [
   ...watched, {playlistId: "a", episodeId: "a2", completed: true}, {playlistId: "second", episodeId: "third", completed: true},
 ]), "completed");
+
+assert.equal(resumePosition({ positionSec: 45, durationSec: 120, completed: false }), 45);
+assert.equal(resumePosition({ positionSec: 3, durationSec: 6, completed: false }), 3);
+assert.equal(resumePosition({ positionSec: 118, durationSec: 120, completed: true }), 0);
+assert.equal(resumePosition({ positionSec: 116, durationSec: 120, completed: false }), 0);
+assert.equal(resumePosition({ positionSec: 108, durationSec: 120, completed: true }), 0);
+assert.equal(resumePosition({ positionSec: 40, durationSec: 120, completed: true }), 40);
+assert.equal(resumePosition({ positionSec: 95, completed: true }), 0);
+assert.equal(resumePosition(null, 12), 12);

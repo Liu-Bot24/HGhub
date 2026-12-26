@@ -38,17 +38,29 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };
 }
 
-export function PageLoadMore({ next, busy, error, more, label = "加载更多", auto = true }: {
-  next?: string | null; busy: boolean; error: string; more: () => void; label?: string; auto?: boolean;
+export function PageLoadMore({ next, busy, error, more, label = "加载更多", filteredCount }: {
+  next?: string | null; busy: boolean; error: string; more: () => void; label?: string; filteredCount?: number;
 }) {
+  // Bound consecutive pages with no visible matches, not the length of a browsing session.
+  const attempts = useRef(0);
+  useEffect(() => { attempts.current = 0; }, [filteredCount]);
   const sentinel = useRef<HTMLDivElement>(null), latest = useRef(more); latest.current = more;
   useEffect(() => {
     const node = sentinel.current;
-    if (!auto || !node || !next || busy || error) return;
+    if (!node || !next || busy || error) return;
+    let active = true;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) latest.current();
+      if (!active) return;
+      if (!entries[entries.length - 1].isIntersecting) {
+        attempts.current = 0;
+        return;
+      }
+      if (filteredCount !== undefined && attempts.current >= 4) return;
+      attempts.current++;
+      latest.current();
     }, { root: node.closest(".hpp-scroll"), rootMargin: "0px 0px 120px 0px" });
-    observer.observe(node); return () => observer.disconnect();
-  }, [next, busy, error, auto]);
+    observer.observe(node);
+    return () => { active = false; observer.disconnect(); };
+  }, [next, busy, error, filteredCount]);
   return <><div ref={sentinel} className="hpp-page-sentinel" aria-hidden="true"/><button className="hpp-more" disabled={busy || !next} onClick={more}>{busy ? "正在加载…" : next ? label : "没有更多内容"}</button></>;
 }

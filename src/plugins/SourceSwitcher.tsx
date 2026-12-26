@@ -1,3 +1,4 @@
+import { registerBackHandler } from "../back";
 import { useEffect, useRef, useState } from "react";
 import { useHost, type LibraryEntry, type LocalProgress } from "./HostContext";
 import { pluginError, type InstalledPlugin } from "./client";
@@ -55,8 +56,9 @@ export default function SourceSwitcher({ plugin, detail, previousEpisode, getPos
         else if (!e.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { e.preventDefault(); first?.focus(); }
       }
     };
+    const unregister = registerBackHandler(() => { if (!commitLock.current) onClose(); return true; }, 20);
     window.addEventListener("keydown", key, true);
-    return () => { window.removeEventListener("keydown", key, true); previous?.focus(); };
+    return () => { unregister(); window.removeEventListener("keydown", key, true); previous?.focus(); };
   }, []);
   const choose = async (hit: SourceCandidate) => {
     const n = ++targetEpoch.current; setChosen(hit); setTarget(null); setEpisodeKey(""); setUsePosition(false); setError(""); setBusy(true);
@@ -108,7 +110,7 @@ export default function SourceSwitcher({ plugin, detail, previousEpisode, getPos
     if (available.some(p => p.meta.id === hit.pluginId) && !candidates.some(c => c.pluginId === hit.pluginId && c.item.id === hit.item.id)) candidates.push(hit);
   }
   candidates.sort((a, b) => sourceScore(detail, b.item) - sourceScore(detail, a.item));
-  return <div className="hpp-source-overlay"><div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="hpp-source-title" className="hpp-page hpp-source-dialog">
+  return <div className="hpp-source-overlay" onClick={e=>{if(e.target===e.currentTarget && !commitLock.current)onClose();}}><div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="hpp-source-title" className="hpp-page hpp-source-dialog">
     <header className="hpp-header"><h2 id="hpp-source-title">换源 · {detail.title}</h2><div className="hpp-header-tools"><button disabled={commitLock.current} onClick={onClose}>取消换源</button></div></header>
     <div className="hpp-scroll"><div className="hpp-content"><Notice error={error}/>
       {!chosen ? <><p className="hpp-muted">确认其他来源后保留原来源的收藏和进度。</p>

@@ -54,6 +54,9 @@ export async function testWatchStatus({ page, dispatch, base, report }) {
   await search.press("Enter");
   await badge(result, "watched").waitFor();
   await result.click();
+  await page.locator(".mode-full").waitFor();
+  await page.getByRole("button", {name:"更多",exact:true}).click();
+  await page.locator(".hg-more-menu").getByRole("button", {name:"作品详情",exact:true}).click();
   await badge(first, "completed").waitFor();
   await second.waitFor();
   assert.equal(await second.locator("[data-watch-status]").count(), 0);

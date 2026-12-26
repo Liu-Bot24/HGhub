@@ -58,7 +58,7 @@ export async function testResolverPreferences({ page, dispatch, base, output, re
   await page.reload(); await openDetail();
   await chooseEpisode(page, '站点甲'); await selected(names[1]); await playing();
   // ContentPlayer (live) shares exactly the same selection and remember flow.
-  await rail.getByRole("button", { name: "首页", exact: true }).click();
+  await page.getByRole("button",{name:"返回",exact:true}).click();
   await selectCategorySource(page,"站点路由影院");
   await page.getByRole("button", { name: "直播 · 站点路由影院", exact: true }).click();
   await page.getByRole("button", { name: /站点甲直播/ }).click(); await page.locator(".hpp-content-settings summary").click(); await selected(names[1]); await playing();

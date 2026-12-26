@@ -1,6 +1,6 @@
 import ProxySettings from "./ProxySettings";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
-import { IBack, IChevR, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo, IPhone } from "../icons";
+import { IBack, IChevR, IDownload, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo, IPhone } from "../icons";
 import type { ReactNode } from "react";
 import { Toggle } from "../components/ui";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import { BrowseFrame, Notice } from "./BrowsePages";
 import { pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import type { UpdatePolicy } from "./updateClient";
+import { copyPlaybackLog, exportPlaybackLog, setPlaybackLog, usePlaybackLog } from "../playbackDiagnostics";
 export default function ApplicationSettings({ onBack }: { onBack: () => void }) {
   const app = useStore(), host = useHost(), [error, setError] = useState("");
   const [picker, setPicker] = useState(false);
@@ -44,6 +45,12 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         <Setting icon={<IGrid size={16}/>} title="启动后打开"><select className="settings-select" aria-label="启动后打开" value={app.startPage} onChange={e=>app.setStartPage(e.target.value as Tab)}><option value="home">首页</option><option value="search">搜索</option><option value="category">分类</option><option value="profile">我的</option></select></Setting>
         {isMobile&&<Setting icon={<IPhone size={16}/>} title="底部导航显示图标" description="关闭时仅显示文字"><Toggle label="底部导航显示图标" on={app.tabIcons} onChange={app.setTabIcons}/></Setting>}
       </Section>
+      <Section title="插件与内容">
+        <Setting icon={<IRefresh size={16}/>} title="启动时自动检查插件更新" description="同一地址的自动检查至少间隔 24 小时"><Toggle label="启动时自动检查插件更新" on={host.updates.policy.checkOnStartup} disabled={clearing} onChange={checkOnStartup=>void updatePolicy({checkOnStartup})}/></Setting>
+        <Setting icon={<IGrid size={16}/>} title="自动安装插件更新" description="在当前播放结束后安装更高版本"><Toggle label="自动安装插件更新" on={host.updates.policy.autoInstall} disabled={clearing} onChange={autoInstall=>void updatePolicy({autoInstall})}/></Setting>
+        <Setting icon={<ILockF size={16}/>} title="内容范围"><select className="settings-select" aria-label="内容范围" value={host.prefs.mature ? "complete" : "standard"} onChange={event=>host.setPrefs({mature:event.target.value === "complete"})}><option value="standard">标准</option><option value="complete">完整</option></select></Setting>
+      </Section>
+      </div><div className="refined-settings-column">
       <Section title="播放">
         <Setting icon={<IPlayF size={16}/>} title="首页自动播放"><Toggle label="首页自动播放" on={host.prefs.homeAutoPlay} onChange={homeAutoPlay=>host.setPrefs({homeAutoPlay})}/></Setting>
         <button className="w-full text-left" onClick={()=>setPicker(true)} aria-haspopup="dialog"><Setting icon={<IGrid size={16}/>} title="首页播放片源" description={host.prefs.homeMode==="all"?`全部片源 · ${available.length} 个`:host.prefs.homeMode==="single"?selected[0]?.meta.name||"尚未选择片源":`已选择 ${selected.length} 个片源`}><IChevR size={15}/></Setting></button>
@@ -51,18 +58,16 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         <Setting icon={<IPlayF size={16}/>} title="自动播放下一条" description="播完后继续下一集或下一部作品"><Toggle label="自动播放下一条" on={host.prefs.autoNext} onChange={autoNext=>host.setPrefs({autoNext})}/></Setting>
         <Setting icon={<IRefresh size={16}/>} title="播放失败后尝试其他播放流" description="尝试当前来源可用的其他播放流"><Toggle label="播放失败后尝试其他播放流" on={host.prefs.playbackFallback} onChange={playbackFallback=>host.setPrefs({playbackFallback})}/></Setting>
       </Section>
-      <Section title="插件与内容">
-        <Setting icon={<IRefresh size={16}/>} title="启动时自动检查插件更新" description="同一地址的自动检查至少间隔 24 小时"><Toggle label="启动时自动检查插件更新" on={host.updates.policy.checkOnStartup} disabled={clearing} onChange={checkOnStartup=>void updatePolicy({checkOnStartup})}/></Setting>
-        <Setting icon={<IGrid size={16}/>} title="自动安装插件更新" description="在当前播放结束后安装更高版本"><Toggle label="自动安装插件更新" on={host.updates.policy.autoInstall} disabled={clearing} onChange={autoInstall=>void updatePolicy({autoInstall})}/></Setting>
-        <Setting icon={<ILockF size={16}/>} title="内容范围"><select className="settings-select" aria-label="内容范围" value={host.prefs.mature ? "complete" : "standard"} onChange={event=>host.setPrefs({mature:event.target.value === "complete"})}><option value="standard">标准</option><option value="complete">完整</option></select></Setting>
-      </Section>
-      </div><div className="refined-settings-column"><Section title="本地数据"><Setting icon={<IHeart size={16}/>} title="我的片库" description={`${host.library.filter(e=>e.favorite).length} 部收藏 · ${host.library.filter(e=>e.lastProgress).length} 条观看记录`}/>
+      <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
+      </div><div className="refined-settings-column">
+      <Section title="本地数据"><Setting icon={<IHeart size={16}/>} title="我的片库" description={`${host.library.filter(e=>e.favorite).length} 部收藏 · ${host.library.filter(e=>e.lastProgress).length} 条观看记录`}/>
+        <button className="w-full text-left" onClick={()=>app.push({kind:"offline"})}><Setting icon={<IDownload size={16}/>} title="离线缓存" description="管理已缓存剧集与本地离线播放"><IChevR size={15}/></Setting></button>
+        <PlaybackDiagnosticsSetting/>
         <details className="px-3.5 py-3 hpp-resolver-preferences" aria-label="解析器站点偏好"><summary className="text-[12.5px] cursor-pointer">解析器站点偏好</summary><div className="mt-3 text-xs text-mut">
           {Object.entries(resolverPrefs).map(([site,id])=><div className="flex gap-2 py-2" key={site}><span className="flex-1 break-all">{site} · {host.plugins.find(p=>p.meta.id===id)?.meta.name||id}</span><button aria-label={`忘记 ${site} 的解析器`} disabled={clearing} onClick={()=>void clearResolver(site)}>忘记</button></div>)}
           {!Object.keys(resolverPrefs).length&&<p>暂无记住的站点。</p>}<button className="mt-3 text-primary" disabled={clearing||!Object.keys(resolverPrefs).length} onClick={()=>void clearResolver()}>清空解析器偏好</button>
         </div></details>
       </Section>
-      <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
       <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
     </div></div></div>
     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
@@ -109,6 +114,45 @@ function AppUpdateSetting() {
         <button className="pressable disabled:opacity-50" disabled={checking || opening} onClick={() => void check()}>{checking ? "检查中…" : release ? "重新检查" : "检查更新"}</button>
       </div>
     </Setting>
+    {error && <div className="px-3.5 pb-3"><Notice error={error}/></div>}
+  </div>;
+}
+
+function PlaybackDiagnosticsSetting() {
+  const diag = usePlaybackLog();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const toggle = async (on: boolean) => {
+    setError(""); setStatus("");
+    try {
+      await setPlaybackLog(on);
+      setStatus(on ? "已开启播放诊断日志（已脱敏，不含媒体地址与凭据）" : "已关闭播放诊断日志");
+    } catch (e) { setError(pluginError(e)); }
+  };
+  const copy = async () => {
+    setBusy(true); setError(""); setStatus("");
+    try { await copyPlaybackLog(); setStatus("已复制脱敏播放诊断日志到剪贴板"); }
+    catch (e) { setError(pluginError(e)); }
+    finally { setBusy(false); }
+  };
+  const exportFile = async () => {
+    setBusy(true); setError(""); setStatus("");
+    try {
+      const saved = await exportPlaybackLog();
+      if (saved) setStatus(`已导出诊断日志：${saved}`);
+    } catch (e) { setError(pluginError(e)); }
+    finally { setBusy(false); }
+  };
+  return <div>
+    <Setting icon={<ISettings size={16}/>} title="播放诊断日志" description={diag.error || (diag.ready ? (diag.enabled ? "已开启 · 仅记录脱敏状态与事件，上限 2MB" : "默认关闭 · 排障时按需开启，不记录播放地址和凭据") : "仅桌面/客户端运行环境可用")}>
+      <Toggle label="播放诊断日志" on={diag.enabled} disabled={!diag.ready || diag.pending} onChange={on => void toggle(on)}/>
+    </Setting>
+    {diag.ready && <div className="px-3.5 pb-3 flex flex-wrap items-center gap-2 text-xs">
+      <button type="button" disabled={busy || diag.pending} onClick={() => void copy()} className="h-8 px-3 rounded-(--r-ctl) bg-s3 hover:bg-s4 text-on pressable disabled:opacity-50">复制诊断日志</button>
+      {!isMobile && <button type="button" disabled={busy || diag.pending} onClick={() => void exportFile()} className="h-8 px-3 rounded-(--r-ctl) bg-s3 hover:bg-s4 text-on pressable disabled:opacity-50">导出日志文件</button>}
+      {status && <span role="status" className="text-mut">{status}</span>}
+    </div>}
     {error && <div className="px-3.5 pb-3"><Notice error={error}/></div>}
   </div>;
 }

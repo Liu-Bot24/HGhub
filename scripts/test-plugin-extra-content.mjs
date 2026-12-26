@@ -57,6 +57,10 @@ export async function testPluginExtraContent({ page, dispatch, root, base, outpu
   assert.equal(markup.images.length, 1); assert(markup.images.every(u => new URL(u).hostname === "127.0.0.1" && new URL(u).pathname.startsWith("/hpp/")));
   assert.equal(await page.getByRole("link", { name: "无效链接", exact: true }).count(), 0);
   await page.getByRole("link", { name: "外部参考链接", exact: true }).click();
+  assert.equal((await page.evaluate(() => window.__HPP_TEST_OPENED_URLS__)).length, 0, "External article link requires confirmation before opening");
+  const linkDialog = page.getByRole("dialog", { name: "打开外部链接", exact: true });
+  await linkDialog.getByText("https://article.example/read", { exact: true }).waitFor();
+  await linkDialog.getByRole("button", { name: "打开浏览器", exact: true }).click();
   assert((await page.evaluate(() => window.__HPP_TEST_OPENED_URLS__)).includes("https://article.example/read"));
   await page.getByRole("button", { name: "云端点赞", exact: true }).click();
   await page.getByRole("button", { name: "取消云端点赞", exact: true }).waitFor();

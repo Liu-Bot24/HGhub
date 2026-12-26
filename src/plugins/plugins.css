@@ -17,7 +17,7 @@
 .hpp-header nav button{background:transparent;padding:10px 16px}
 .hpp-header nav span{opacity:.5;font-size:11px}
 .hpp-scroll{overflow:auto;flex:1;min-height:0}
-.hpp-content{max-width:1220px;margin:auto;padding:28px 38px 60px}
+.hpp-content{max-width:none;width:100%;margin:0;padding:16px 28px 48px}
 .hpp-content h2{font-size:25px;font-weight:650;letter-spacing:-.6px}
 .hpp-content h3{font-size:15px;font-weight:600}
 .hpp-eyebrow{display:block;font-size:9px;letter-spacing:2px;opacity:.5;margin-bottom:11px}

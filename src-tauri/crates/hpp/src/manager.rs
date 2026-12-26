@@ -227,6 +227,9 @@ impl PluginManager {
             p.revision = uuid::Uuid::new_v4().to_string();
             p.entry.methods = None;
             p.evicted_from_idle = false;
+            // The revision was already rotated above. Lazy activation must
+            // recheck endpoints without invalidating the new media session.
+            p.endpoint_checked = false;
             p.error = None;
         }
         Ok(true)

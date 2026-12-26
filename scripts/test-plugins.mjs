@@ -43,7 +43,10 @@ try {
   await ready;
   const dispatch = args => new Promise((resolve, reject) => { const id = ++serial; pending.set(id, { resolve, reject }); host.stdin.write(JSON.stringify({ id, ...args }) + "\n"); });
   browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_EXECUTABLE || (process.platform === "win32" ? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" : undefined), args: ["--autoplay-policy=no-user-gesture-required"] });
-  page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+  page = await browser.newPage(process.argv.includes("--home-recovery") ? {
+    viewport: {width:402, height:874}, isMobile:true, hasTouch:true,
+    userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+  } : { viewport: { width: 1180, height: 820 } });
   // Generate original H.264 media locally; no downloaded content or FFmpeg needed.
   await page.goto("about:blank");
   const recording = await page.evaluate(async () => {
@@ -94,7 +97,16 @@ try {
   await page.route("**/*", route => { const url = route.request().url(); if (url.includes("/__hpp_test_ipc") || new URL(url).hostname === "127.0.0.1") return route.fallback(); report.external.push(url); return route.abort(); });
   if (!process.argv.includes("--frontend") && !process.argv.includes("--experience") && !process.argv.includes("--watch-status")) await page.addInitScript(() => { if (!localStorage.getItem("hpp.preferences")) localStorage.setItem("hpp.preferences", JSON.stringify({ homeMode: "multiple", homeIds: [], autoNext: false })); });
   await page.goto(`${ui}tests/plugins.html`);
-  if (process.argv.includes("--source-tags")) {
+  if (process.argv.includes("--mobile-interactions")) {
+    const { testMobileInteractions } = await import("./test-mobile-interactions.mjs");
+    await testMobileInteractions({browser, dispatch, base, ui, report, output});
+  } else if (process.argv.includes("--touch-seek")) {
+    const { testTouchSeek } = await import("./test-touch-seek.mjs");
+    await testTouchSeek({browser, dispatch, base, ui, report, output});
+  } else if (process.argv.includes("--home-recovery")) {
+    const { testHomeRecovery } = await import("./test-home-recovery.mjs");
+    await testHomeRecovery({page, dispatch, base, report, output});
+  } else if (process.argv.includes("--source-tags")) {
     await testSourceTags({ page, dispatch, root, output, report, rail: page.getByRole("navigation", { name: "主导航" }) });
   } else if (process.argv.includes("--preferences")) {
     await testPreferences({ page, browser, dispatch, base, ui, output, report });
@@ -192,7 +204,7 @@ try {
   await page.getByRole("button", { name: "返回", exact: true }).click();
   assert((await dispatch({ action:"remove", params:{id:"fixture.selection-resolver"} })).ok);
   await page.evaluate(() => window.dispatchEvent(new Event("hpp.changed")));
-  await page.getByRole("textbox", { name: "搜索所有插件" }).fill("fail"); await page.locator(".hpp-search").getByRole("button", { name: "搜索", exact: true }).click(); await page.getByRole("alert").filter({ hasText: "虚构源暂时不可用" }).waitFor();
+  await page.getByRole("textbox", { name: "搜索所有插件" }).fill("fail"); await page.locator(".hpp-search").getByRole("button", { name: "搜索", exact: true }).click(); await page.locator("summary").filter({hasText:"个来源搜索失败"}).click(); await page.getByText("虚构源暂时不可用",{exact:true}).waitFor();
   await page.getByRole("button", { name: "插件中心", exact: true }).click(); await page.getByRole("switch", { name: /^启用 / }).click(); await page.getByText("已停用", { exact: true }).waitFor({ state: "attached" }); await page.getByRole("switch", { name: /^启用 / }).click(); await page.getByText("已就绪", { exact: true }).waitFor({ state: "attached" });
   await page.reload(); await page.getByRole("button", { name: "插件中心", exact: true }).click(); await page.getByText("已就绪", { exact: true }).waitFor({ state: "attached" });
   const preference = await page.evaluate(() => JSON.parse(localStorage.getItem("hpp.playback.servers"))[JSON.stringify(["source", "fixture.local"])]);
@@ -226,20 +238,22 @@ try {
   await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.5);
   await page.getByRole("button", { name: "本地收藏", exact: true }).click();
   await page.getByRole("button", { name: "取消本地收藏", exact: true }).waitFor();
-  await playerPanel(page, "详情"); await page.getByRole("button", { name: "追更", exact: true }).click();
+  await playerPanel(page, "详情"); await page.getByRole("button", { name: "追更这部作品", exact: true }).click();
   await chooseEpisode(page, '普通视频');
   await page.waitForFunction(() => document.querySelector("video")?.currentTime > 0.5);
   await page.evaluate(() => { const video = document.querySelector("video"); video.currentTime = 2; video.pause(); });
   await page.waitForFunction(() => document.querySelector("video")?.paused);
+  await page.getByRole("button",{name:"返回",exact:true}).click();
   await rail.getByRole("button", { name: "我的", exact: true }).click();
-  await page.getByRole("heading", { name: "重命名虚构影院", exact: true }).waitFor();
-  await page.getByRole("button", { name: "历史", exact: true }).click();
+  await page.locator(".hpp-local-library").getByText("重命名虚构影院", { exact: true }).first().waitFor();
+  await page.getByRole("navigation",{name:"片库分栏"}).getByRole("button", { name: /^历史/ }).click();
   await page.getByRole("button", { name: "继续观看", exact: true }).click();
   await chooseEpisode(page, '普通视频');
   await page.waitForFunction(() => document.querySelector("video")?.currentTime >= 2);
   const libraryData = JSON.parse(await readFile(join(data, "library.json"), "utf8"));
   assert(Object.values(libraryData.progress).some(p => p.pluginId === "fixture.local" && p.playlistId === "main" && p.episodeId === "progressive" && p.positionSec >= 2));
   assert(Object.values(libraryData.entries).some(e => e.favorite && e.tracking));
+  await page.getByRole("button",{name:"返回",exact:true}).click();
   await rail.getByRole("button", { name: "分类", exact: true }).click();
   await page.getByRole("button", { name: /分类中的虚构短剧/ }).waitFor();
   await page.locator('.legacy-category-heading').first().click();
@@ -277,7 +291,7 @@ try {
   await page.getByRole("button", { name: "返回搜索", exact: true }).click();
   await page.getByRole("textbox", { name: "搜索所有插件" }).fill("fail");
   await page.locator(".hpp-search").getByRole("button", { name: "搜索", exact: true }).click();
-  await page.getByRole("alert").filter({hasText:"虚构源暂时不可用"}).waitFor();
+  await page.locator("summary").filter({hasText:"个来源搜索失败"}).click(); await page.getByText("虚构源暂时不可用",{exact:true}).waitFor();
   await page.locator(".legacy-search-poster").filter({hasText:"合成影像"}).waitFor();
   await dispatch({action:"remove",params:{id:"fixture.echo"}});
   report.passed.push("Two-source aggregate search merges matching titles, requires explicit provider choice and keeps successful results when another provider fails");
@@ -401,7 +415,7 @@ try {
   await account.getByRole("button",{name:/云端虚构收藏/}).waitFor();
   await account.getByRole("button",{name:"本页导入到本地片库",exact:true}).click();
   await account.getByRole("status").filter({hasText:"本页条目已导入本地收藏"}).waitFor();
-  await page.getByRole("button", { name: "收藏", exact: true }).click();
+  await page.getByRole("navigation",{name:"片库分栏"}).getByRole("button", { name: /^收藏/ }).click();
   await page.locator(".hpp-local-library").getByRole("heading",{name:"云端虚构收藏",exact:true}).waitFor();
   assert((await dispatch({action:"library.put",params:{pluginId:"fixture.forms",item:{id:"cloud-one",title:"云端虚构收藏"},tracking:true}})).ok);
   await page.reload();
@@ -417,7 +431,7 @@ try {
   await dispatch({action:"remove",params:{id:"fixture.forms"}});
   await page.reload();
   await rail.getByRole("button",{name:"我的",exact:true}).click();
-  const unavailable=page.locator(".hpp-local-entry").filter({has:page.getByRole("heading",{name:"云端虚构收藏",exact:true})});
+  const unavailable=page.locator(".hpp-local-library .hpp-local-entry").filter({has:page.getByRole("heading",{name:"云端虚构收藏",exact:true})});
   await unavailable.getByText(/来源不可用/).waitFor();assert(await unavailable.getByRole("button",{name:"查看作品",exact:true}).isDisabled());
   report.passed.push("My page provider account, cloud-list import into local favorites, batched tracking updates, unsolicited update IDs ignored and removed-provider favorites retained as unavailable");
   await testPluginSocial({ page, dispatch, root, base, output, report, rail });

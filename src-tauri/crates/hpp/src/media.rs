@@ -30,7 +30,7 @@ const MAX_RESOURCE: usize = 8 * 1024 * 1024;
 static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
-    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(8)));
 mod prefetch;
 mod preload;
 mod refresh;
@@ -38,6 +38,7 @@ mod subtitles;
 #[derive(Default)]
 pub struct MediaSessions {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    asset_sessions: Mutex<HashMap<(String, String), String>>,
     base: tokio::sync::OnceCell<String>,
     shutdown: CancellationToken,
     preload_gate: tokio::sync::Mutex<()>,
@@ -102,6 +103,7 @@ impl Drop for ColdForegroundGuard {
 }
 struct Session {
     version: u64,
+    shared_assets: bool,
     refresh_input: Option<refresh::Input>,
     prepared: Mutex<Option<PreparedMedia>>,
     playback: AtomicBool,
@@ -192,7 +194,8 @@ impl MediaSessions {
         }
     }
     pub fn release_plugin(&self, id: &str) {
-        self.sessions.lock().unwrap().retain(|_, s| {
+        let mut sessions = self.sessions.lock().unwrap();
+        sessions.retain(|_, s| {
             if s.providers.contains_key(id) {
                 s.cancel.cancel();
                 s.prefetch.cancel_all();
@@ -201,9 +204,17 @@ impl MediaSessions {
                 true
             }
         });
+        self.asset_sessions
+            .lock()
+            .unwrap()
+            .retain(|(plugin_id, _), _| plugin_id != id);
     }
     pub fn release(&self, id: &str) {
-        if let Some(s) = self.sessions.lock().unwrap().remove(id) {
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.get(id).is_some_and(|s| s.shared_assets) {
+            return;
+        }
+        if let Some(s) = sessions.remove(id) {
             s.cancel.cancel();
             s.prefetch.cancel_all();
         }
@@ -285,6 +296,25 @@ mod tests {
     }
 }
 
+fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() < 12 {
+        return None;
+    }
+    if bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(b"GIF8") {
+        return Some("image/gif");
+    }
+    if bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    None
+}
+
 fn origin(raw: &str) -> Result<String> {
     Ok(url::Url::parse(raw)
         .map_err(|_| PluginError::invalid("媒体 URL 无效"))?
@@ -355,26 +385,61 @@ impl PluginManager {
         }
         let base = MediaSessions::start(self).await?;
         let meta = self.meta(plugin_id).await?;
-        let providers = BTreeMap::from([(
-            plugin_id.into(),
-            (
-                self.network(plugin_id).await?,
-                self.revision(plugin_id).await?,
-            ),
-        )]);
-        let session = Arc::new(Session {
-            version: 0,
-            refresh_input: None,
-            prepared: Mutex::new(None),
-            playback: AtomicBool::new(false),
-            providers,
-            cancel: CancellationToken::new(),
-            resources: Mutex::new(vec![]),
-            expires_at: None,
-            cache: Default::default(),
-            prefetch: Default::default(),
-        });
-        let id = uuid::Uuid::new_v4().to_string();
+        let revision = self.revision(plugin_id).await?;
+        let key = (plugin_id.to_string(), revision.clone());
+        let lookup = |need: usize| {
+            let all = self.sessions.sessions.lock().unwrap();
+            let asset_map = self.sessions.asset_sessions.lock().unwrap();
+            asset_map.get(&key).and_then(|sid| {
+                let s = all.get(sid)?;
+                if s.cancel.is_cancelled() || s.resources.lock().unwrap().len() + need >= 40_000 {
+                    return None;
+                }
+                Some((sid.clone(), s.clone()))
+            })
+        };
+        let (id, session) = if let Some(found) = lookup(assets.len()) {
+            found
+        } else {
+            let providers = BTreeMap::from([(
+                plugin_id.into(),
+                (self.network(plugin_id).await?, revision.clone()),
+            )]);
+            let session = Arc::new(Session {
+                version: 0,
+                shared_assets: true,
+                refresh_input: None,
+                prepared: Mutex::new(None),
+                playback: AtomicBool::new(false),
+                providers,
+                cancel: CancellationToken::new(),
+                resources: Mutex::new(vec![]),
+                expires_at: None,
+                cache: Default::default(),
+                prefetch: Default::default(),
+            });
+            let mut all = self.sessions.sessions.lock().unwrap();
+            let mut asset_map = self.sessions.asset_sessions.lock().unwrap();
+            if let Some(found) = asset_map.get(&key).and_then(|sid| {
+                let s = all.get(sid)?;
+                if s.cancel.is_cancelled()
+                    || s.resources.lock().unwrap().len() + assets.len() >= 40_000
+                {
+                    return None;
+                }
+                Some((sid.clone(), s.clone()))
+            }) {
+                found
+            } else {
+                if all.len() >= 64 {
+                    return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
+                }
+                let id = uuid::Uuid::new_v4().to_string();
+                all.insert(id.clone(), session.clone());
+                asset_map.insert(key, id.clone());
+                (id, session)
+            }
+        };
         let mut urls = vec![];
         for asset in assets {
             let asset = crate::model::resource(asset, meta.allow_insecure_http)?;
@@ -392,11 +457,6 @@ impl PluginManager {
             )?)?;
             urls.push(format!("{base}/hpp/{id}/{index}"));
         }
-        let mut all = self.sessions.sessions.lock().unwrap();
-        if all.len() >= 64 {
-            return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
-        }
-        all.insert(id.clone(), session);
         Ok(json!({"sessionId":id,"urls":urls}))
     }
     pub async fn prepare_media(
@@ -694,6 +754,7 @@ impl PluginManager {
         }
         let session = Arc::new(Session {
             version: replacement.as_ref().map_or(0, |(_, old)| old.version + 1),
+            shared_assets: false,
             refresh_input: Some(refresh_input),
             prepared: Mutex::new(None),
             playback: AtomicBool::new(params["reason"] != "preload"),
@@ -1036,6 +1097,9 @@ async fn proxy_upstream(
                 response = response.header(k, v);
             }
         }
+        if r.kind == "image" && status.is_success() {
+            response = response.header("cache-control", "private, max-age=1800, immutable");
+        }
         let cancel = session.cancel.clone();
         let stream = upstream.bytes_stream();
         let body = if method == Method::HEAD {
@@ -1065,19 +1129,27 @@ async fn proxy_upstream(
     if let Some(t) = transform {
         match t["type"].as_str() {
             Some("aes-cbc") => {
-                let b64 = |key: &str| {
-                    base64::engine::general_purpose::STANDARD
-                        .decode(t[key].as_str().unwrap_or(""))
-                        .map_err(|_| PluginError::invalid("AES 资源参数需要 Base64"))
-                };
-                data = crate::native::aes_transform(
-                    &json!({"mode":"cbc","padding":t["padding"].as_str().unwrap_or("pkcs7")}),
-                    b64("key")?,
-                    b64("iv")?,
-                    data,
-                    vec![],
-                    false,
-                )?;
+                let already_image = r.kind == "image" && sniff_image_mime(&data).is_some();
+                if !already_image {
+                    let b64 = |key: &str| {
+                        base64::engine::general_purpose::STANDARD
+                            .decode(t[key].as_str().unwrap_or(""))
+                            .map_err(|_| PluginError::invalid("AES 资源参数需要 Base64"))
+                    };
+                    data = crate::native::aes_transform(
+                        &json!({"mode":"cbc","padding":t["padding"].as_str().unwrap_or("pkcs7")}),
+                        b64("key")?,
+                        b64("iv")?,
+                        data,
+                        vec![],
+                        false,
+                    )?;
+                }
+                if r.kind == "image" {
+                    if let Some(mime) = sniff_image_mime(&data) {
+                        content_type = mime.into();
+                    }
+                }
             }
             Some("plugin") => {
                 let params = Transfer::Object(BTreeMap::from([
@@ -1156,7 +1228,14 @@ async fn proxy_upstream(
         data = subtitles::srt_to_vtt(&data, &content_type)?;
         content_type = "text/vtt; charset=utf-8".into();
     }
-    bounded_response(data, &content_type, method, &incoming)
+    let mut resp = bounded_response(data, &content_type, method, &incoming)?;
+    if r.kind == "image" && resp.status().is_success() {
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, max-age=1800, immutable"),
+        );
+    }
+    Ok(resp)
 }
 fn bounded_response(
     data: Vec<u8>,

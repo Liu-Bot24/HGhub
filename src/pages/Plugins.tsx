@@ -28,8 +28,13 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
   useEffect(() => { if (focusId) { setOptions(focusId); setTab("installed"); } }, [focusId]);
   const perform = async (action: string, params: Record<string, unknown>) => { setBusy(true); setError(""); try { await request(action, params); await reload(); } catch (e) { setError(pluginError(e)); } finally { setBusy(false); } };
   const selectedPlugin=plugins.find(p=>p.meta.id===options);
+  const goBack = () => {
+    if (isMobile && tab === "import") setTab("installed");
+    else if (isMobile && selectedPlugin) setOptions(null);
+    else onBack();
+  };
   useEffect(() => {
-    if (isMobile && selectedPlugin && tab === "installed") return registerBackHandler(() => { setOptions(null); return true; }, 20);
+    if (isMobile && (tab === "import" || selectedPlugin)) return registerBackHandler(() => { goBack(); return true; }, 20);
   }, [selectedPlugin, tab]);
   const [filter,setFilter]=useState("");
   const [managingTags, setManagingTags] = useState(false);
@@ -55,7 +60,10 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
     const installedIds=new Set(installedPlugins.map(p=>p.meta.id));
     setPrefs({order:[...sourceIds,...resolverIds,...prefs.order.filter(id=>!installedIds.has(id))]});
   };
+  const edgeScroll = useRef<number | undefined>(undefined);
+  useEffect(()=>() => { window.clearInterval(edgeScroll.current); window.clearTimeout(drag.current?.timer); },[]);
   const clearDrag = () => {
+    window.clearInterval(edgeScroll.current);
     const current=drag.current;
     if(current)window.clearTimeout(current.timer);
     drag.current=null;setDragging(null);setDropTarget(null);
@@ -82,12 +90,33 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
       return;
     }
     e.preventDefault();
-    setDragging({id:current.id,offsetY:e.clientY-current.startY});
-    const target=document.elementsFromPoint(e.clientX,e.clientY).map(element=>element.closest<HTMLElement>("[data-plugin-id]")).find(element=>element&&element.dataset.pluginId!==current.id&&element.dataset.pluginKind===current.kind);
+    const scroll = e.currentTarget.closest<HTMLElement>(".hpp-scroll");
+    const x = e.clientX;
+    window.clearInterval(edgeScroll.current);
+    if (isMobile && scroll) {
+      const box = scroll.getBoundingClientRect();
+      const speed = current.y < box.top+48 ? -8 : current.y > box.bottom-48 ? 8 : 0;
+      if (speed) edgeScroll.current = window.setInterval(()=>{
+        if (drag.current !== current) return;
+        const before = scroll.scrollTop;
+        scroll.scrollTop += speed;
+        const delta = scroll.scrollTop - before;
+        if (!delta) {window.clearInterval(edgeScroll.current);return;}
+        current.startY -= delta;
+        updateDrop(x);
+      }, 24);
+    }
+    updateDrop(x);
+  };
+  const updateDrop = (x:number) => {
+    const current = drag.current;
+    if (!current) return;
+    setDragging({id:current.id,offsetY:current.y-current.startY});
+    const target=document.elementsFromPoint(x,current.y).map(element=>element.closest<HTMLElement>("[data-plugin-id]")).find(element=>element&&element.dataset.pluginId!==current.id&&element.dataset.pluginKind===current.kind);
     if(!target?.dataset.pluginId){current.targetId=current.id;current.after=false;setDropTarget(null);return;}
     const rect=target.getBoundingClientRect();
     current.targetId=target.dataset.pluginId;
-    current.after=e.clientY>rect.top+rect.height/2;
+    current.after=current.y>rect.top+rect.height/2;
     setDropTarget({id:current.targetId,edge:current.after?"after":"before"});
   };
   const endDrag = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -101,7 +130,7 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
     const ids=orderIds(kind), index=ids.indexOf(id), target=ids[index+direction];
     if(target)commitOrder(kind,id,target,direction<0);
   };
-  return <><header className="hpp-header"><button aria-label="返回" onClick={()=>isMobile&&selectedPlugin&&tab==="installed"?setOptions(null):onBack()}><IBack size={20}/></button><div><h1>{isMobile&&selectedPlugin&&tab==="installed"?selectedPlugin.meta.name:"插件中心"}</h1>{!isMobile&&<p>管理内容来源、解析器、站点线路与 HPP 协议声明的插件界面</p>}</div>{isMobile&&<button className="plugin-mobile-import" aria-label="导入插件" onClick={()=>setTab("import")}><IPlus size={22}/></button>}</header><nav className="hpp-provider-tabs" aria-label="插件中心分栏" hidden={isMobile&&!!selectedPlugin&&tab==="installed"}>
+  return <><header className="hpp-header"><button aria-label="返回" onClick={goBack}><IBack size={20}/></button><div><h1>{isMobile&&selectedPlugin&&tab==="installed"?selectedPlugin.meta.name:"插件中心"}</h1>{!isMobile&&<p>管理内容来源、解析器、站点线路与 HPP 协议声明的插件界面</p>}</div>{isMobile&&<button className="plugin-mobile-import" aria-label="导入插件" onClick={()=>setTab("import")}><IPlus size={22}/></button>}</header><nav className="hpp-provider-tabs" aria-label="插件中心分栏" hidden={isMobile&&!!selectedPlugin&&tab==="installed"}>
     <div className="plugin-management-segments">
       <button aria-pressed={tab === "installed"} onClick={() => setTab("installed")}>{isMobile?`已安装 ${plugins.length}`:`已安装插件 (${plugins.length})`}</button>
       <button aria-pressed={tab === "import"} onClick={() => setTab("import")}>{isMobile?"导入与订阅":"导入与列表订阅"}</button>
@@ -134,8 +163,11 @@ function PluginOptions({ plugin: p, reload, children }: { plugin: InstalledPlugi
   const [probes, setProbes] = useState<{id:string;url:string;ok:boolean;latencyMs:number;status?:number;error?:string}[]>([]);
   const [settingsLoaded, setSettingsLoaded] = useState(false), [notice, setNotice] = useState("");
   useEffect(() => {
-    void request<Record<string, unknown>>("settings.get", { id: p.meta.id }).then(values => { setSettings(values); setSettingsLoaded(true); }).catch(e => setError(pluginError(e)));
-    if (p.enabled && p.methods.includes("endpoints.list")) void request<Endpoint[]>("endpoint.list", { id: p.meta.id, refresh: false }).then(setEndpoints).catch(e => setError(pluginError(e)));
+    let live = true;
+    const isCancelled = (e: unknown) => !!e && typeof e === "object" && "code" in e && (e as { code?: string }).code === "CANCELLED";
+    void request<Record<string, unknown>>("settings.get", { id: p.meta.id }).then(values => { if (live) { setSettings(values); setSettingsLoaded(true); } }).catch(e => { if (live && !isCancelled(e)) setError(pluginError(e)); });
+    if (p.enabled && p.methods.includes("endpoints.list")) void request<Endpoint[]>("endpoint.list", { id: p.meta.id, refresh: false }).then(v => { if (live) setEndpoints(v); }).catch(e => { if (live && !isCancelled(e)) setError(pluginError(e)); });
+    return () => { live = false; };
   }, [p.meta.id]);
   const update = async (action: string, data: Record<string, unknown>) => {
     setBusy(true); setError(""); setNotice(""); try { await request(action, { id: p.meta.id, ...data }); await reload(); setNotice("设置已保存"); } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }

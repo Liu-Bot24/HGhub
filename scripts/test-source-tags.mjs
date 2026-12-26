@@ -58,6 +58,11 @@ export async function testSourceTags({ page, dispatch, root, output, report, rai
   await page.screenshot({ path: join(output, "source-tags-plugin-center.png"), animations: "disabled" });
 
   await go("分类");
+  // Returning from plugin management preserves the active category filter.
+  assert.equal(await categoryTag("未分类").getAttribute("aria-pressed"),"true");
+  await categorySource(names[1]).waitFor();
+  assert.equal(await categorySource(names[0]).count(),0);
+  await categoryTag("全部").click();
   for (const name of names) await categorySource(name).waitFor();
   await categorySource(names[1]).click();
   await page.getByRole("button", { name: /标签影院乙 · 分类默认 · 0/ }).waitFor();

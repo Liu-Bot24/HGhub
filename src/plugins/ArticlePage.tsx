@@ -1,9 +1,11 @@
 import { createElement, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ArticleDetail, ArticleItem, Page } from "./protocol";
 import { openPluginLink, pluginError, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import { BrowseFrame, Notice } from "./BrowsePages";
 import { useAssetUrls } from "./MediaCards";
+import { Modal } from "../components/ui";
 import ContentPlayer from "./ContentPlayer";
 import CommentsPanel from "./CommentsPanel";
 import MediaInteractions from "./MediaInteractions";
@@ -20,13 +22,15 @@ export function ArticleList({ plugin, onBack, open }: { plugin: InstalledPlugin;
   };
   useEffect(() => { void load(); }, []);
   return <BrowseFrame title={`${plugin.meta.name} · 图文`} tools={<button onClick={onBack}>返回</button>}><Notice error={error}/>
-    {page?.items.map(item => <ArticleCard key={item.id} cover={item.cover ? covers[coverIndex++] : undefined} item={item} open={() => open(item.id)}/>)}
+    {!!page?.items.length && <div className="hpp-article-grid">{page.items.map(item => <ArticleCard key={item.id} cover={item.cover ? covers[coverIndex++] : undefined} item={item} open={() => open(item.id)}/>)}</div>}
     {busy && <p role="status">正在读取图文…</p>}{error && <button onClick={() => void load()}>重试图文</button>}{page && !page.items.length && <p>暂无图文</p>}
     {page?.next && <button disabled={busy} onClick={() => void load(page.next || undefined)}>更多图文</button>}
   </BrowseFrame>;
 }
 function ArticleCard({ cover, item, open }: { cover?: string; item: ArticleItem; open: () => void }) {
-  return <button className="hpp-article-card" onClick={open}>{cover && <img src={cover} alt="" loading="lazy"/>}<div><h2>{item.title}</h2><p>{item.summary}</p>{item.author && <small>{item.author.name}</small>}</div></button>;
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [cover]);
+  return <button className="hpp-article-card" onClick={open}>{cover && !broken && <img src={cover} alt="" loading="lazy" onError={() => setBroken(true)}/>}<div className="min-w-0 flex-1"><h2>{item.title}</h2><p>{item.summary}</p>{item.author && <small>{item.author.name}</small>}</div></button>;
 }
 export default function ArticlePage({ plugin, articleId, onBack, openMedia, active }: {
   plugin: InstalledPlugin; articleId: string; onBack: () => void; openMedia: (mediaId: string) => void; active: boolean;
@@ -64,7 +68,10 @@ export function parseArticleHtml(html: string, insecure: boolean) {
     const children = Array.from(node.childNodes).flatMap(child => visit(child, depth + 1));
     if (!allowedTags.has(tag)) return children;
     if (tag === "img") {
-      const url = articleUrl(node.getAttribute("src"), insecure); if (!url) return [];
+      const url = ["data-src", "data-original", "data-lazy-src", "src"]
+        .map(attr => articleUrl(node.getAttribute(attr), insecure))
+        .find(Boolean);
+      if (!url) return [];
       const image = images.length; images.push(url);
       return [{ tag, children: [], image, alt: (node.getAttribute("alt") || "").slice(0, 200) }];
     }
@@ -74,14 +81,41 @@ export function parseArticleHtml(html: string, insecure: boolean) {
 }
 function ArticleHtml({ plugin, html }: { plugin: InstalledPlugin; html: string }) {
   const tree = useMemo(() => parseArticleHtml(html, !!plugin.meta.allowInsecureHttp), [html, plugin.meta.allowInsecureHttp]);
-  const urls = useAssetUrls(plugin.meta.id, tree.images), [error, setError] = useState("");
+  const urls = useAssetUrls(plugin.meta.id, tree.images);
+  const [target, setTarget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = async () => {
+    if (!target || busy) return;
+    setBusy(true);
+    setError("");
+    try { await openPluginLink(target); setTarget(null); }
+    catch (e) { setError(pluginError(e)); }
+    finally { setBusy(false); }
+  };
   const render = (nodes: RichNode[], prefix = ""): ReactNode[] => nodes.map((node, i) => {
     const key = `${prefix}/${i}`;
     if (typeof node === "string") return node;
     if (node.tag === "img") return urls[node.image!] ? <img key={key} src={urls[node.image!]} alt={node.alt} loading="lazy"/> : null;
     if (node.tag === "br" || node.tag === "hr") return createElement(node.tag, { key });
-    if (node.tag === "a") return node.href ? <a key={key} href={node.href} onClick={e => { e.preventDefault(); void openPluginLink(node.href!).catch(e => setError(pluginError(e))); }}>{render(node.children, key)}</a> : <span key={key}>{render(node.children, key)}</span>;
+    if (node.tag === "a") return node.href ? <a key={key} href={node.href} onClick={e => { e.preventDefault(); setTarget(node.href!); setError(""); }}>{render(node.children, key)}</a> : <span key={key}>{render(node.children, key)}</span>;
     return createElement(node.tag, { key }, render(node.children, key));
   });
-  return <><Notice error={error}/><div className="hpp-article-html">{render(tree.nodes)}</div></>;
+  return <>
+    <div className="hpp-article-html">{render(tree.nodes)}</div>
+    {target && createPortal(
+      <Modal open onClose={() => { if (!busy) setTarget(null); }} width={440}>
+        <div className="p-5" role="dialog" aria-modal="true" aria-label="打开外部链接">
+          <div className="text-[16px] font-bold text-on">在浏览器打开链接</div>
+          <p className="mt-3 max-h-28 overflow-y-auto break-all text-xs text-mut">{target}</p>
+          {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" disabled={busy} onClick={() => setTarget(null)} className="h-9 rounded-(--r-ctl) px-4 text-sm text-on">取消</button>
+            <button type="button" disabled={busy} onClick={() => void open()} className="h-9 rounded-(--r-ctl) bg-primary px-4 text-sm text-on-primary">{busy ? "正在打开…" : "打开浏览器"}</button>
+          </div>
+        </div>
+      </Modal>,
+      document.fullscreenElement ?? document.body,
+    )}
+  </>;
 }

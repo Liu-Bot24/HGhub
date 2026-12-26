@@ -25,7 +25,7 @@ function ProxyDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (v: C
   const [target, setTarget] = useState(targets[0]?.endpoint?.url || "");
   const close = () => { if(!pending.current)onClose(); };
   const load = async () => { try { const v = await pluginCommand<Config>("proxy.get");setMode(v.mode);setUrl(v.url);setReady(true);setError(""); } catch(e){setError(pluginError(e));} };
-  useEffect(() => { ref.current!.showModal(); void load(); const un = registerBackHandler(()=>{close();return true;}); return()=>{un();}; }, []);
+  useEffect(() => { ref.current!.showModal(); void load(); const un = registerBackHandler(()=>{close();return true;},20); return()=>{un();}; }, []);
   const run = async (action: "test" | "save") => {
     if(pending.current)return;pending.current=true;setBusy(action);setError("");setProbe(null);
     try {

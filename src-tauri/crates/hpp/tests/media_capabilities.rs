@@ -98,6 +98,8 @@ async fn media_snapshot_registration_reload_and_all_playback_calls_agree() {
                 .release(result["sessionId"].as_str().unwrap());
         }
     }
+    let resolver_revision = manager.list().await.into_iter()
+        .find(|p| p.meta.id == "fixture.capabilities.resolver").unwrap().revision;
     let prepared = manager
         .prepare_media(
             "fixture.capabilities",
@@ -108,6 +110,9 @@ async fn media_snapshot_registration_reload_and_all_playback_calls_agree() {
         )
         .await
         .unwrap();
+    assert_eq!(resolver_revision, manager.list().await.into_iter()
+        .find(|p| p.meta.id == "fixture.capabilities.resolver").unwrap().revision,
+        "lazy resolver activation must preserve the revision used for its playback session");
     assert_eq!(
         prepared.choices["resolver"]["streams"][0]["label"],
         r#"["hevc","h264"]"#

@@ -37,7 +37,7 @@ export function useSeekInput({ time, duration, enabled = true, resetKey, onSeek,
       onPointerDown: (e: PointerEvent<HTMLInputElement>) => {
         if (!seekable || e.button !== 0 || pointer.current) return;
         e.preventDefault();
-        e.currentTarget.focus({ preventScroll: true });
+        if (e.pointerType !== "touch") e.currentTarget.focus({ preventScroll: true });
         const target = targetAt(e);
         pointer.current = { id: e.pointerId, x: e.clientX, moved: false, target, el: e.currentTarget };
         e.currentTarget.setPointerCapture(e.pointerId);

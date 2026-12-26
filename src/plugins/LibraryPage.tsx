@@ -1,34 +1,72 @@
-import { useEffect, useRef, useState } from "react";
+import { registerBackHandler } from "../back";
+import ConfirmDelete, { type DeleteRequest } from "../components/ConfirmDelete";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages";
 import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
 import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import { useAssetUrls } from "./MediaCards";
-import type { UserProfile } from "./protocol";
+import { assetGeneration, ensureAssetUrls, peekAssetUrl, subscribeAssetPool } from "./assetPool";
+import SafePosterImg from "./SafePosterImg";
+import { pickAndUploadCustomCover, removeCustomCover, useCustomCover } from "./customCovers";
+import type { ImageRef, UserProfile } from "./protocol";
 import CloudLibrary from "./CloudLibrary";
 import { isMobile } from "../environment";
 import { pendingUpdates } from "./updateClient";
-import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
+import { ICpu, IChevR, IClose, IDownload, ISettings, IStar, IHist, IUser } from "../icons";
+import { useStore } from "../store";
 
 export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
-  const host = useHost(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud" | "history">("favorite");
+  const host = useHost(), app = useStore(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud" | "history">("favorite");
   const [trackingOnly, setTrackingOnly] = useState(false);
+  const [deletion, setDeletion] = useState<DeleteRequest>();
   const [filter,setFilter]=useState("");
   const [selecting, setSelecting] = useState(false), [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
-  const visible = host.library.filter(e => kind === "history" ? !!e.lastProgress : trackingOnly ? e.tracking : e.favorite)
-    .filter(e => host.prefs.mature || !host.plugins.find(p => p.meta.id === e.pluginId)?.meta.mature)
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inScope = host.library.filter(e => host.prefs.mature || !host.plugins.find(p => p.meta.id === e.pluginId)?.meta.mature);
+  const visible = inScope.filter(e => kind === "history" ? !!e.lastProgress : trackingOnly ? e.tracking : e.favorite)
     .filter(e=>e.item.title.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
     .sort((a, b) => kind === "history" ? (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0) : b.updatedAt - a.updatedAt);
-  useEffect(() => { setSelecting(false); setSelected([]); }, [kind]);
+  useEffect(() => { setSelecting(false); setSelected([]); scrollRef.current?.scrollTo({ top: 0 }); }, [kind, filter]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(""), 3200);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (app.tab !== "profile" || app.stack.length || !selecting) return;
+    return registerBackHandler(() => { setSelecting(false); setSelected([]); return true; }, 10);
+  }, [app.tab, app.stack.length, selecting]);
   const selectedEntries = visible.filter(entry => selected.includes(libraryKey(entry.pluginId, entry.mediaId)));
-  const removeHistory = async (all: boolean) => {
-    if (!window.confirm(all ? "清空本机观看历史？收藏不会被删除。" : `删除选中的 ${selectedEntries.length} 条观看历史？收藏不会被删除。`)) return;
+  const removeHistory = async (all: boolean, confirmed = false) => {
+    const title = all ? "清空本机观看历史？" : `删除选中的 ${selectedEntries.length} 条观看历史？`;
+    if (!confirmed && isMobile) {
+      setDeletion({ title, description:"这些作品所有分集的本机进度会一起清除，收藏和追更会保留。",
+        confirm: all ? "清空历史" : "删除所选", remove: () => void removeHistory(all, true) });
+      return;
+    }
+    if (!isMobile && !window.confirm(title + "收藏不会被删除。")) return;
     setBusy(true); setError("");
     try {
       if (all) await pluginCommand("library.history.clear");
       else await pluginCommand("library.history.remove", { items: selectedEntries.map(({pluginId,mediaId}) => ({pluginId,mediaId})) });
       await host.refreshLibrary(); setSelected([]); setSelecting(false);
+      setNotice(all ? "已清空观看历史" : `已删除 ${selectedEntries.length} 条观看记录`);
+    } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }
+  };
+  const removeSingleHistory = async (entry: LibraryEntry, confirmed = false) => {
+    if (isMobile && !confirmed) {
+      setDeletion({ title:"删除观看记录？",
+        description:`《${entry.item.title}》所有分集的本机进度会一起清除，收藏和追更会保留。`,
+        confirm:"删除记录", remove: () => void removeSingleHistory(entry,true) });
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      await pluginCommand("library.history.remove", { items: [{ pluginId: entry.pluginId, mediaId: entry.mediaId }] });
+      await host.refreshLibrary();
+      setNotice(`已删除「${entry.item.title}」的观看记录`);
     } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }
   };
   const checkUpdates = async () => {
@@ -50,24 +88,125 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       await host.refreshLibrary(); setNotice(`已检查追更，${count} 部作品有变化`);
     } finally { setBusy(false); }
   };
+  const coverUrls = useLibraryCoverUrls(host.library, host.sources);
   const accounts = host.sources.filter(p => p.methods.includes("auth.getProfile") || p.methods.includes("library.listMedia"));
-  const tabs = <nav className="hpp-library-tabs" aria-label="片库分栏">{([["favorite","收藏",IStar],["cloud","来自片源",IUser],["history","历史",IHist]] as const).map(([id,label,Icon])=><button key={id} aria-pressed={kind===id} onClick={()=>setKind(id)}><Icon size={15}/>{label}{!isMobile&&id!=="cloud"&&" ("+host.library.filter(e=>id==="history"?e.lastProgress:e.favorite).length+")"}</button>)}</nav>;
+  const tabs = <nav className="hpp-library-tabs" aria-label="片库分栏">{([["favorite","收藏",IStar],["cloud","来自片源",IUser],["history","历史",IHist]] as const).map(([id,label,Icon])=><button key={id} aria-pressed={kind===id} onClick={()=>setKind(id)}><Icon size={15}/>{label}{!isMobile&&id!=="cloud"&&" ("+inScope.filter(e=>id==="history"?e.lastProgress:e.favorite).length+")"}</button>)}</nav>;
   const pluginEntry = <button className="library-plugin-entry" onClick={()=>manage()}><span className="library-plugin-icon"><ICpu size={20}/></span><span><strong>{isMobile?"插件中心":"管理片源插件"}</strong>{isMobile&&<small>{host.sources.length} 个来源已启用 · 导入、账号与线路</small>}</span>{pendingUpdates(host.updates).length>0&&<span className="library-update-badge">{pendingUpdates(host.updates).length} 个更新</span>}<IChevR size={16}/></button>;
-  return <div className={"hpp-page hpp-library-page refined-page"+(isMobile?" refined-mobile":"")}><header className="hpp-header"><div><h1>{isMobile?"我的":"我的片库"}</h1>{!isMobile&&<p className="library-subtitle">本地收藏、跨片源续播进度与追更动态仅保存在本机</p>}</div>{!isMobile&&pluginEntry}<button aria-label="设置" onClick={settings} className="library-settings"><ISettings size={21}/></button></header>{isMobile&&tabs}<div className="hpp-scroll"><div className="hpp-content">
-    {isMobile&&pluginEntry}<div className="library-control-bar">{!isMobile&&tabs}
-<input className="library-filter" aria-label="筛选片库作品" placeholder="筛选片库作品…" value={filter} onChange={e=>setFilter(e.target.value)} hidden={kind==="cloud"}/><span className="library-count" hidden={kind==="cloud"}>{visible.length} {kind==="history"?"条记录":"部作品"}{isMobile?" · 仅保存在本机":""}</span>      <div className="hpp-library-toolbar" hidden={kind==="cloud"}>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{(!isMobile||trackingOnly)&&<button disabled={busy} onClick={()=>void checkUpdates()}>{busy?"检查中…":"检查追更"}</button>}</>:<>{selecting?<><button disabled={busy} onClick={()=>setSelected(visible.slice(0,500).map(e=>libraryKey(e.pluginId,e.mediaId)))}>{visible.length>500?"选择前 500 条":"全选当前列表"}</button><button disabled={busy||!selectedEntries.length} onClick={()=>void removeHistory(false)}>删除所选 ({selectedEntries.length})</button><button disabled={busy} onClick={()=>{setSelecting(false);setSelected([]);}}>取消选择</button></>:<><button disabled={busy||!visible.length} onClick={()=>setSelecting(true)}>选择历史</button><button disabled={busy||!visible.length} onClick={()=>void removeHistory(true)}>清空观看历史</button></>}</>}</div></div>    <Notice error={error || host.error}/>{notice && <p role="status">{notice}</p>}
+  const offlineEntry = <button className="library-plugin-entry" onClick={()=>app.push({kind:"offline"})}><span className="library-plugin-icon"><IDownload size={20}/></span><span><strong>离线缓存</strong>{isMobile&&<small>查看下载进度与本机离线播放</small>}</span><IChevR size={16}/></button>;
+  return <div className={"hpp-page hpp-library-page refined-page"+(isMobile?" refined-mobile":"")}><header className="hpp-header"><div><h1>{isMobile?"我的":"我的片库"}</h1>{!isMobile&&<p className="library-subtitle">本地收藏、跨片源续播进度与追更动态仅保存在本机</p>}</div>{!isMobile&&<div className="flex items-center gap-2 ml-auto">{offlineEntry}{pluginEntry}</div>}<button aria-label="设置" onClick={settings} className="library-settings"><ISettings size={21}/></button></header>{isMobile&&tabs}<div ref={scrollRef} className="hpp-scroll"><div className="hpp-content">
+    {isMobile&&<div className="flex flex-col gap-2">{pluginEntry}{offlineEntry}</div>}<div className="library-control-bar">{!isMobile&&tabs}
+<div className="library-filter-wrap" hidden={kind==="cloud"}><input className="library-filter" aria-label="筛选片库作品" placeholder="筛选片库作品…" value={filter} onChange={e=>setFilter(e.target.value)}/>{filter&&<button type="button" className="library-filter-clear" aria-label="清空筛选" title="清空" onClick={()=>setFilter("")}><IClose size={13}/></button>}</div><span className="library-count" hidden={kind==="cloud"}>{visible.length} {kind==="history"?"条记录":"部作品"}{isMobile?" · 仅保存在本机":""}</span>      <div className="hpp-library-toolbar" hidden={kind==="cloud"}>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{(!isMobile||trackingOnly)&&<button disabled={busy} onClick={()=>void checkUpdates()}>{busy?"检查中…":"检查追更"}</button>}</>:<>{selecting?<><button disabled={busy} onClick={()=>setSelected(visible.slice(0,500).map(e=>libraryKey(e.pluginId,e.mediaId)))}>{visible.length>500?"选择前 500 条":"全选当前列表"}</button><button disabled={busy||!selectedEntries.length} onClick={()=>void removeHistory(false)}>删除所选 ({selectedEntries.length})</button><button disabled={busy} onClick={()=>{setSelecting(false);setSelected([]);}}>取消选择</button></>:<><button disabled={busy||!visible.length} onClick={()=>setSelecting(true)}>选择历史</button><button disabled={busy||!visible.length||!!filter.trim()} title={filter.trim()?"请先清空筛选，或选择历史后删除":undefined} onClick={()=>void removeHistory(true)}>清空观看历史</button></>}</>}</div></div>    <Notice error={error || host.error}/>{notice && <p role="status" className="library-status-notice">{notice}</p>}
     {kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
 
-      {kind==="favorite"&&!trackingOnly&&visible.some(e=>e.tracking)&&<section className="library-tracking"><h2>正在追更 · 最新动态</h2><div>{visible.filter(e=>e.tracking).map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={true} fail={setError} compact/>)}</div></section>}
-      <h2 className="library-grid-title">{kind==="history"?"观看历史":trackingOnly?"追更中的作品":"全部收藏"}</h2><section className={"hpp-local-library"+(kind==="history"?" library-history":"")}>{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={kind==="history"} fail={setError} selection={kind==="history"&&selecting?{checked:selected.includes(libraryKey(entry.pluginId,entry.mediaId)),disabled:busy||selected.length>=500&&!selected.includes(libraryKey(entry.pluginId,entry.mediaId)),change:checked=>setSelected(old=>checked?[...old,libraryKey(entry.pluginId,entry.mediaId)]:old.filter(key=>key!==libraryKey(entry.pluginId,entry.mediaId)))}:undefined}/>)}</section>
+      {kind==="favorite"&&!trackingOnly&&visible.some(e=>e.tracking)&&<section className="library-tracking"><h2>正在追更 · 最新动态</h2><div>{visible.filter(e=>e.tracking).map(entry=>{const key=libraryKey(entry.pluginId,entry.mediaId);return <LibraryCard key={key} entry={entry} coverUrl={coverUrls[key]} open={open} history={false} busy={busy} onNotice={setNotice} fail={setError} compact/>;})}</div></section>}
+      <h2 className="library-grid-title">{kind==="history"?"观看历史":trackingOnly?"追更中的作品":"全部收藏"}</h2><section className={"hpp-local-library"+(kind==="history"?" library-history":"")}>{visible.map(entry=>{const key=libraryKey(entry.pluginId,entry.mediaId);return <LibraryCard key={key} entry={entry} coverUrl={coverUrls[key]} open={open} history={kind==="history"} busy={busy} onDeleteHistory={kind==="history"?()=>void removeSingleHistory(entry):undefined} onNotice={setNotice} fail={setError} selection={kind==="history"&&selecting?{checked:selected.includes(key),disabled:busy||selected.length>=500&&!selected.includes(key),change:checked=>setSelected(old=>checked?[...old,key]:old.filter(k=>k!==key))}:undefined}/>;})}</section>
       {!visible.length&&<div className="hpp-empty">{kind==="history"?<IHist size={38}/>:<IStar size={38}/>}<h2>{kind==="history"?"你的下一段故事，从这里继续":trackingOnly?"还没有追更作品":"把喜欢的作品，留在这里"}</h2><p>{kind==="history"?"播放过的作品与观看进度会自动保存。":"在播放器或作品详情中收藏，无需登录。"}</p></div>}
     </>}
-  </div></div></div>;
+  </div></div>
+    {deletion && <ConfirmDelete request={deletion} dismiss={()=>setDeletion(undefined)}/>}
+  </div>;
 }
-function LibraryCard({entry,open,history,fail,compact=false,selection}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;selection?:{checked:boolean;disabled:boolean;change:(checked:boolean)=>void}}) {
+function useLibraryCoverUrls(entries: LibraryEntry[], sources: InstalledPlugin[]): Record<string, string> {
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeAssetPool(() => setTick(v => v + 1)), []);
+  const activeIds = new Set(sources.map(s => s.meta.id));
+  const grouped = new Map<string, ImageRef[]>();
+  const urls: Record<string, string> = {};
+  for (const entry of entries) {
+    if (!entry.item.cover || !activeIds.has(entry.pluginId)) continue;
+    const key = libraryKey(entry.pluginId, entry.mediaId);
+    const cached = peekAssetUrl(entry.pluginId, entry.item.cover);
+    if (cached) {
+      urls[key] = cached;
+    } else {
+      let bucket = grouped.get(entry.pluginId);
+      if (!bucket) { bucket = []; grouped.set(entry.pluginId, bucket); }
+      bucket.push(entry.item.cover);
+    }
+  }
+  const missingEncoded = JSON.stringify([...grouped.entries()]);
+  useEffect(() => {
+    for (const [pluginId, assets] of grouped) {
+      void ensureAssetUrls(pluginId, assets);
+    }
+  }, [missingEncoded, assetGeneration()]);
+  return urls;
+}
+function LibraryCard({entry,coverUrl,open,history,busy=false,onDeleteHistory,onNotice,fail,compact=false,selection}:{compact?:boolean;coverUrl?:string;entry:LibraryEntry;open:OpenMedia;history:boolean;busy?:boolean;onDeleteHistory?:()=>void;onNotice?:(msg:string)=>void;fail:(error:string)=>void;selection?:{checked:boolean;disabled:boolean;change:(checked:boolean)=>void}}) {
   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
-  const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
-  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
+  const progress=entry.lastProgress;
+  const finished = progress?.completed && progress.positionSec===0;
+  const customCover = useCustomCover(entry.pluginId, entry.mediaId);
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = () => { if (menuRef.current) menuRef.current.open = false; };
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el || !menuOpen) return;
+    const place = () => {
+      const trigger = el.querySelector("summary")!.getBoundingClientRect();
+      const popup = el.querySelector<HTMLElement>(".library-menu-popover")!;
+      const barTop = document.querySelector(".hg-tabbar")?.getBoundingClientRect().top ?? window.innerHeight;
+      const above = trigger.top - 8, below = barTop - trigger.bottom - 8;
+      const up = below < popup.scrollHeight && above > below;
+      popup.style.maxHeight = Math.max(0, up ? above : below) + "px";
+      popup.style.top = Math.max(8,Math.min(barTop - popup.offsetHeight - 8,up ? trigger.top - popup.offsetHeight : trigger.bottom)) + "px";
+      popup.style.left = Math.max(8, Math.min(trigger.right, window.innerWidth - 8) - popup.offsetWidth) + "px";
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el.querySelector(".library-menu-popover")!);
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", place, true);
+    const onOutside = (e: PointerEvent) => { if (el.open && !el.contains(e.target as Node)) el.open = false; };
+    const onKey = (e: KeyboardEvent) => { if (el.open && e.key === "Escape") { e.stopPropagation(); el.open = false; } };
+    document.addEventListener("pointerdown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", place, true);
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [menuOpen]);
+
+  const uploadCover = async () => {
+    closeMenu();
+    try {
+      const uploaded = await pickAndUploadCustomCover(entry.pluginId, entry.mediaId);
+      if (uploaded) onNotice?.(`已更新「${entry.item.title}」的自定义封面`);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "上传封面失败");
+    }
+  };
+  const resetCover = async () => {
+    closeMenu();
+    try {
+      await removeCustomCover(entry.pluginId, entry.mediaId);
+      onNotice?.(`已恢复「${entry.item.title}」的默认封面`);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "恢复封面失败");
+    }
+  };
+
+  return <article onContextMenu={event=>{if(selection||!menuRef.current)return;event.preventDefault();menuRef.current.open=true;menuRef.current.querySelector('summary')?.focus();}} className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button className="hpp-library-cover" aria-label={selection ? `切换选择 · ${entry.item.title}` : history ? "继续观看" : "查看作品"} disabled={selection ? selection.disabled : !plugin?.methods.includes("media.getDetail")} onClick={()=>selection ? selection.change(!selection.checked) : open(entry.pluginId,entry.mediaId)}><div className="hpp-poster"><SafePosterImg pluginId={entry.pluginId} mediaId={entry.mediaId} src={coverUrl} title={entry.item.title}/>{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={finished ? progress.durationSec : progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button>
+    {!isMobile && history && onDeleteHistory && !selection && !compact && <button type="button" className="library-quick-delete" aria-label={"删除历史 · "+entry.item.title} title="删除此条观看记录" disabled={busy} onClick={e=>{e.stopPropagation();onDeleteHistory();}}><IClose size={14}/></button>}
+    <p className="hpp-muted">{installed?.meta.name||"来源已移除"}{finished ? " · 已看完本集" : history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}
+    <details hidden={!!selection} ref={menuRef} className="library-card-menu" onToggle={e=>{setMenuOpen(e.currentTarget.open);if(e.currentTarget.open){document.querySelectorAll<HTMLDetailsElement>(".library-card-menu[open]").forEach(other=>{if(other!==e.currentTarget)other.open=false;});}}}>
+      <summary aria-label={"管理作品 · "+entry.item.title} title="更多操作">•••</summary>
+      <div className="library-menu-popover">
+        {plugin?.methods.includes("media.getDetail") && <button type="button" onClick={()=>{closeMenu();open(entry.pluginId,entry.mediaId,{openDetail:true});}}>查看作品详情</button>}
+        {history && onDeleteHistory && <button type="button" className="danger" disabled={busy} onClick={()=>{closeMenu();onDeleteHistory();}}>删除此条历史</button>}
+        <button type="button" onClick={()=>{closeMenu();void host.put(entry.pluginId,entry.item,{favorite:!entry.favorite}).then(()=>onNotice?.(entry.favorite?`已取消收藏「${entry.item.title}」`:`已收藏「${entry.item.title}」`)).catch(e=>fail(pluginError(e)));}}>{entry.favorite?"取消本地收藏":"加入本地收藏"}</button>
+        {(entry.favorite || entry.tracking) && <button type="button" onClick={()=>{closeMenu();void host.put(entry.pluginId,entry.item,{tracking:!entry.tracking}).catch(e=>fail(pluginError(e)));}}>{entry.tracking?"取消追更":"加入追更"}</button>}
+        <button type="button" onClick={()=>void uploadCover()}>{customCover?"更换自定义封面":"上传自定义封面"}</button>
+        {customCover && <button type="button" onClick={()=>void resetCover()}>恢复默认封面</button>}
+        <AssociatedSources entry={entry} open={open}/>
+      </div>
+    </details>
+  </article>;
 }
 function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {
   const host = useHost(), request = usePluginRequests(), [expanded, setExpanded] = useState(false);
