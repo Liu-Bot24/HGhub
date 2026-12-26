@@ -106,6 +106,9 @@ try {
   } else if (process.argv.includes("--home-recovery")) {
     const { testHomeRecovery } = await import("./test-home-recovery.mjs");
     await testHomeRecovery({page, dispatch, base, report, output});
+  } else if (process.argv.includes("--desktop")) {
+    const { testDesktop } = await import("./test-desktop.mjs");
+    await testDesktop({page, dispatch, report, clip});
   } else if (process.argv.includes("--source-tags")) {
     await testSourceTags({ page, dispatch, root, output, report, rail: page.getByRole("navigation", { name: "主导航" }) });
   } else if (process.argv.includes("--preferences")) {

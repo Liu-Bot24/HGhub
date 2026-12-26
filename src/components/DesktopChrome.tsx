@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore, type Tab } from "../store";
 import { APP_VERSION } from "../environment";
 import {
-  IPin, IClose, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar, ICpu,
+  IPin, IClose, IDownload, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar, ICpu,
   ISquare, ISun, IUser, IUserF, Logo,
 } from "../icons";
 
@@ -49,14 +49,14 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
         <Logo size={24} />
         <span>HG<span className="win-wordmark-light">hub</span></span>
       </div>
-      <button className="win-caption-tool" aria-label={collapsed ? "展开侧栏" : "收起侧栏"} onClick={onToggle}>
+      <button className="win-caption-tool" aria-label={collapsed ? "展开侧栏" : "收起侧栏"} title={collapsed ? "展开侧栏" : "收起侧栏"} onClick={onToggle}>
         <ISidebar size={17} strokeWidth={1.7} />
       </button>
       <div className="win-drag-region" data-tauri-drag-region />
-      <button className="win-caption-tool" aria-label="切换外观" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+      <button className="win-caption-tool" aria-label="切换外观" title={theme === "dark" ? "切换浅色外观" : "切换深色外观"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
         {theme === "dark" ? <ISun size={17} strokeWidth={1.7} /> : <IMoon size={17} strokeWidth={1.7} />}
       </button>
-      <button className="win-caption-tool" aria-label="搜索" onClick={() => setTab("search")}>
+      <button className="win-caption-tool" aria-label="搜索" title="搜索（/ 或 Ctrl+K）" onClick={() => { setTab("search"); requestAnimationFrame(() => window.dispatchEvent(new Event("hpp.focusSearch"))); }}>
         <ISearch size={17} strokeWidth={1.7} />
       </button>
       {/* macOS 用系统自带的红绿灯（titleBarStyle: Overlay），不画自绘按钮 */}
@@ -74,10 +74,15 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
 }
 
 export function DesktopRail({ collapsed }: { collapsed: boolean }) {
-  const { tab, setTab, push, platform, stack } = useStore();
+  const { tab, setTab, push, replace, platform, stack } = useStore();
   /* 从侧栏进入的栈页（排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
   const top = stack[stack.length - 1];
-  const railPage = top?.kind === "settings" ? "settings" : top?.kind === "plugins" ? "plugins" : null;
+  const railPage = top?.kind === "settings" ? "settings" : top?.kind === "plugins" ? "plugins" : top?.kind === "offline" ? "offline" : null;
+  const openRailPage = (kind: "plugins" | "offline" | "settings") => {
+    if (railPage === kind) return;
+    if (railPage) replace({ kind });
+    else push({ kind });
+  };
   const onTab = (key: Tab | "search") => !railPage && tab === key;
   const items: { key: Tab; label: string; Icon: typeof IHome; Filled: typeof IHomeF }[] = [
     { key: "home", label: "首页", Icon: IHome, Filled: IHomeF },
@@ -87,14 +92,14 @@ export function DesktopRail({ collapsed }: { collapsed: boolean }) {
     <nav className={`win-sidebar ${collapsed ? "is-compact" : ""}`} aria-label="主导航">
       <div className="win-sidebar-inner">
         <button className={`win-search-launch ${onTab("search") ? "is-selected" : ""}`}
-          onClick={() => setTab("search")} aria-label="搜索">
+          onClick={() => { setTab("search"); requestAnimationFrame(() => window.dispatchEvent(new Event("hpp.focusSearch"))); }} aria-label="搜索" title="搜索（/ 或 Ctrl+K）">
           <ISearch size={19} strokeWidth={1.7} />
           <span className="win-nav-copy">搜索你感兴趣的</span>
           <kbd className="win-nav-key">/</kbd>
         </button>
         <div className="win-nav-items">
           {items.map(({ key, label, Icon, Filled }) => (
-            <button key={key} aria-current={onTab(key) ? "page" : undefined}
+            <button key={key} aria-current={onTab(key) ? "page" : undefined} title={label}
               className={`win-nav-item ${onTab(key) ? "is-selected" : ""}`}
               onClick={() => setTab(key)}>
               <span className="win-nav-symbol">{onTab(key) ? <Filled size={21} /> : <Icon size={21} strokeWidth={1.7} />}</span>
@@ -102,14 +107,20 @@ export function DesktopRail({ collapsed }: { collapsed: boolean }) {
             </button>
           ))}
           <button className={`win-nav-item ${railPage === "plugins" ? "is-selected" : ""}`}
-            aria-current={railPage === "plugins" ? "page" : undefined}
-            onClick={() => { if (railPage !== "plugins") push({ kind: "plugins" }); }}>
+            aria-current={railPage === "plugins" ? "page" : undefined} title="插件中心"
+            onClick={() => openRailPage("plugins")}>
             <span className="win-nav-symbol"><ICpu size={21} strokeWidth={1.7} /></span>
             <span className="win-nav-copy">插件中心</span>
           </button>
+          <button className={`win-nav-item ${railPage === "offline" ? "is-selected" : ""}`}
+            aria-current={railPage === "offline" ? "page" : undefined} title="离线缓存"
+            onClick={() => openRailPage("offline")}>
+            <span className="win-nav-symbol"><IDownload size={21} strokeWidth={1.7} /></span>
+            <span className="win-nav-copy">离线缓存</span>
+          </button>
           <button className={`win-nav-item ${railPage === "settings" ? "is-selected" : ""}`}
-            aria-current={railPage === "settings" ? "page" : undefined}
-            onClick={() => { if (railPage !== "settings") push({ kind: "settings" }); }}>
+            aria-current={railPage === "settings" ? "page" : undefined} title="设置"
+            onClick={() => openRailPage("settings")}>
             <span className="win-nav-symbol"><ISettings size={21} strokeWidth={1.7} /></span>
             <span className="win-nav-copy">设置</span>
           </button>
