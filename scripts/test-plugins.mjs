@@ -97,7 +97,10 @@ try {
   await page.route("**/*", route => { const url = route.request().url(); if (url.includes("/__hpp_test_ipc") || new URL(url).hostname === "127.0.0.1") return route.fallback(); report.external.push(url); return route.abort(); });
   if (!process.argv.includes("--frontend") && !process.argv.includes("--experience") && !process.argv.includes("--watch-status")) await page.addInitScript(() => { if (!localStorage.getItem("hpp.preferences")) localStorage.setItem("hpp.preferences", JSON.stringify({ homeMode: "multiple", homeIds: [], autoNext: false })); });
   await page.goto(`${ui}tests/plugins.html`);
-  if (process.argv.includes("--mobile-interactions")) {
+  if (process.argv.includes("--tv")) {
+    const {testTelevision}=await import("./test-tv.mjs");
+    await testTelevision({browser,dispatch,base,ui,report,output});
+  } else if (process.argv.includes("--mobile-interactions")) {
     const { testMobileInteractions } = await import("./test-mobile-interactions.mjs");
     await testMobileInteractions({browser, dispatch, base, ui, report, output});
   } else if (process.argv.includes("--touch-seek")) {

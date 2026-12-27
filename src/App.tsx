@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, type Tab } from "./store";
-import { isMobile } from "./environment";
+import { isMobile, isTV } from "./environment";
 import { DesktopRail, DesktopTitleBar } from "./components/DesktopChrome";
 import ResizeHandles from "./components/ResizeHandles";
 import Plugins from "./pages/Plugins";
@@ -22,6 +22,8 @@ import "./plugins/legacy-adapter.css";
 import "./plugins/watch-experience.css";
 import "./plugins/refined-pages.css";
 import "./plugins/source-tags.css";
+import { TvNav, useTvFocus } from "./tv/Remote";
+import "./tv/tv.css";
 import ImmersiveHome from "./plugins/ImmersiveHome";
 import { listenForBackSwipe, runBack } from "./back";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
@@ -64,23 +66,24 @@ function Application() {
     window.addEventListener("mouseup",onMouseBack);
     return()=>{window.removeEventListener("keydown",fn);window.removeEventListener("mouseup",onMouseBack);};
   },[app.pop,app.setTab,app.fs]);
+  useTvFocus(app.tab,top?.key,app.watching,()=>backRef.current(true));
   const tabH = app.tabIcons ? 50 : 40;
   const showBar = isMobile && !top && !app.fs && !app.clean && !app.watching;
   const [visited, setVisited] = useState<Tab[]>([app.tab]);
   useEffect(() => {
     if (isMobile) setVisited(tabs => tabs.includes(app.tab) ? tabs : [...tabs, app.tab]);
   }, [app.tab]);
-  const bottom = isMobile && !top ? "calc(var(--tabbar-h) + var(--sab, 0px))" : 0;
+  const bottom = isMobile && !isTV && !top ? "calc(var(--tabbar-h) + var(--sab, 0px))" : 0;
   const showTab = (name: Tab, page: React.ReactNode) => {
     const current = app.tab === name;
     if (!current && (!isMobile || !visited.includes(name))) return null;
-    return <div key={name} className="absolute inset-0" inert={!current || !!top}
+    return <div key={name} className={isTV && showBar?"absolute inset-0 tv-page":"absolute inset-0"} inert={!current || !!top}
       hidden={!current || (!!top && top.kind !== "media")} style={{bottom}}>{page}</div>;
   };
-  return <div className={`absolute inset-0 flex flex-col bg-canvas win-root plat-${app.platform}`} data-card-columns={app.cardColumns || undefined} style={{...(isMobile?{"--sat":"max(env(safe-area-inset-top), 12px)","--sab":"max(env(safe-area-inset-bottom), 16px)","--tabbar-h":`${tabH}px`}:{}), ...(app.cardColumns?{"--hg-card-cols":app.cardColumns}:{})} as React.CSSProperties}>
+  return <div className={`absolute inset-0 flex flex-col bg-canvas win-root plat-${app.platform}${isTV?' tv':''}`} data-card-columns={app.cardColumns || undefined} style={{...(isMobile?{"--sat":"max(env(safe-area-inset-top), 12px)","--sab":"max(env(safe-area-inset-bottom), 16px)","--tabbar-h":`${tabH}px`}:{}), ...(app.cardColumns?{"--hg-card-cols":app.cardColumns}:{})} as React.CSSProperties}>
     {!isMobile&&!app.watching&&<DesktopTitleBar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)}/>}
     <div className="relative flex-1 min-h-0 flex">{!isMobile&&!app.theater&&!app.watching&&<DesktopRail collapsed={collapsed}/>}<main className={`relative flex-1 min-w-0 overflow-hidden win-main ${app.watching?"is-watching-main":app.theater?"is-theater-main":""}`}>
-      <div className="absolute inset-0" inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top}
+      <div className={isTV && showBar?"absolute inset-0 tv-page":"absolute inset-0"} inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top}
         style={showBar ? {"--preview-nav-height":bottom} as React.CSSProperties : undefined}>
         <ImmersiveHome active={app.tab==="home"&&!top} open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>
       </div>
@@ -95,7 +98,7 @@ function Application() {
       {pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
       </div>
     </main></div>
-    {showBar&&<TabBar/>}
+    {showBar&&(isTV ? <TvNav/> : <TabBar/>)}
     {app.platform==="windows"&&<ResizeHandles/>}
   </div>;
 }

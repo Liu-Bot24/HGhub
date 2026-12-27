@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
-import { isMobile, platform } from "../environment";
+import {TvPlayer} from "../tv/TvPlayer";
+import { isMobile, platform, isTV } from "../environment";
 import { fmtTime } from "../format";
 import { useStore } from "../store";
 import { PlaybackWindowActions } from "./DesktopChrome";
@@ -46,6 +47,7 @@ export default function Feed({media, position, active=true, preparing=false, err
  previewBadge, title="", author="", description="", score, poster:posterUrl, episodeLabel="", episodeNumber, qualityLabel, episodeCount=0, favorite=false, onFavorite, onCache,
  stageActive=active, inline=false, previousBlocked, nextBlocked, playIntent=0, mode="full", onOpenDetail, onWatchFull, panels={}, social, onPanelChange, onDismissEpisodes, onBack, onNext, onPrevious, onNextEpisode, onPreviousEpisode, queueIndex=0, total=1, previousPreview, nextPreview}: FeedProps) {
   const store=useStore(), {muted,setMuted,volume,setVolume}=store;
+  const [previewMuted,setPreviewMuted]=useState(true);
   const toggleMute = useCallback(() => {
     if (volume === 0) { setVolume(.5); setMuted(false); }
     else setMuted(m => !m);
@@ -223,7 +225,7 @@ export default function Feed({media, position, active=true, preparing=false, err
 
   /* 监听手机屏幕横竖屏变化：物理横置手机时自动进入全屏，竖回时自动退出全屏 */
   useEffect(() => {
-    if (isDesktop) return undefined;
+    if (isDesktop || isTV) return undefined;
     const onViewportChange = () => {
       const isLand = window.innerWidth > window.innerHeight;
       if (vpLandscape === isLand) return;
@@ -324,7 +326,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(()=>{
     if(!active || controlsLocked)return;
     const key=(e:KeyboardEvent)=>{
-      if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
+      if(isTV || e.altKey || e.ctrlKey || e.metaKey || e.isComposing)return;
       if(e.repeat && !["ArrowLeft","ArrowRight"].includes(e.key))return;
       const target=e.target as HTMLElement|null;
       if(e.defaultPrevented || document.querySelector("dialog[open]") || target?.closest('input,textarea,select,[contenteditable=true],[role="menu"],[role="dialog"]'))return;
@@ -361,9 +363,9 @@ export default function Feed({media, position, active=true, preparing=false, err
       </div>
       <label>播放速度<select aria-label="播放速度" value={rate} onChange={e=>setRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(v=><option key={v} value={v}>{v}×{v===1?" · 正常":""}</option>)}</select></label>
       <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{const v=Number(e.target.value); setMuted(v===0);setVolume(v);}}/></label>
-      <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
-      <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
-      <details><summary>操作说明</summary><p>{isDesktop ? "滚轮 / ↑↓ 切换上一集或下一集 · 空格 播放/暂停 · ← → 快退/快进 · M 静音 · S 收藏 · D 离线缓存 · I 详情 · F 全屏 · E 选集 · C 评论" : "单击显示/隐藏控制 · 双击播放/暂停 · 上下滑动切换分集 · 横滑调整进度 · 长按临时倍速 · 双指缩放后单指移动画面"}</p></details>
+      {!isTV&&<><button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
+      <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button></>}
+      <details><summary>操作说明</summary><p>{isTV ? "确认键播放或暂停，左右快退或快进 10 秒，上下显示操作栏，返回键关闭面板或退出播放。" : isDesktop ? "滚轮 / ↑↓ 切换上一集或下一集 · 空格 播放/暂停 · ← → 快退/快进 · M 静音 · S 收藏 · D 离线缓存 · I 详情 · F 全屏 · E 选集 · C 评论" : "单击显示/隐藏控制 · 双击播放/暂停 · 上下滑动切换分集 · 横滑调整进度 · 长按临时倍速 · 双指缩放后单指移动画面"}</p></details>
       {onBack&&<button onClick={onBack}><IBack size={19}/>退出播放</button>}
     </div> : panels[panel]}
     {panel==="playback"&&media?.playback.subtitles?.some(t=>t.format==="vtt")&&<label className="flex flex-col gap-2 mt-4">字幕<select aria-label="字幕" value={subtitle} onChange={e=>{const n=Number(e.target.value);setSubtitle(n);const v=videoRef.current?.el();if(v)Array.from(v.textTracks).forEach((t,i)=>{t.mode=i===n?"showing":"disabled";});}}><option value={-1}>字幕关闭</option>{media.playback.subtitles.filter(t=>t.format==="vtt").map((t,i)=><option key={t.url} value={i}>{t.label||t.language||`字幕 ${i+1}`}</option>)}</select></label>}
@@ -709,7 +711,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       autoPlay
                       active={active}
                       
-                      muted={muted}
+                      muted={isTV && preview ? previewMuted : muted}
                       volume={volume}
                       rate={effRate}
                       fit={effectiveFit}
@@ -739,7 +741,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                   )}
 
                   {/* 暂停 / 缓冲 / 报错恢复 */}
-                  {paused && !err && (
+                  {!isTV && paused && !err && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
                       <button aria-label="播放" onClick={()=>videoRef.current?.play()} className="pointer-events-auto w-[66px] h-[66px] rounded-full flex items-center justify-center backdrop-blur-md"
                         style={{ background: "rgba(0,0,0,.55)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.12)" }}>
@@ -881,13 +883,13 @@ export default function Feed({media, position, active=true, preparing=false, err
               )}
 
               {/* 渐变压暗，保证文字可读（清屏模式下不加压暗遮罩，只显示纯视频内容） */}
-              {preview && !fs && !clean && (
+              {!isTV && preview && !fs && !clean && (
                 <div className="absolute inset-0 pointer-events-none"
                   style={{ background: "linear-gradient(0deg, rgba(8,11,15,.86) 0, rgba(11,14,20,.18) 26%, transparent 48%)" }} />
               )}
 
               {/* 移动端画面适应与双指缩放复位 */}
-              {isActive && !fs && !clean && !isDesktop && ((!compact && canToggleFit) || zoomed) && (
+              {!isTV && isActive && !fs && !clean && !isDesktop && ((!compact && canToggleFit) || zoomed) && (
                 <div
                   className="absolute left-1/2 -translate-x-1/2 z-20 flex items-center gap-2"
                   style={{ top: "64%" }}>
@@ -915,7 +917,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                 </div>
               )}
 
-              {preview && !clean && <>
+              {!isTV && preview && !clean && <>
                 <header className="hg-preview-heading"><div>{onBack && <button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}<span className="hg-preview-selected">{onBack?"信息流":"为你推荐"}</span><span className="hg-preview-source">{author}</span></div><button aria-label="搜索" onClick={()=>store.setTab("search")}><ISearch size={21}/></button></header>
                 <div className="hg-preview-actions">
                   {onBack && <button aria-label="更多" onClick={()=>setPanel("more")}><span><IMore size={23}/></span><small>更多</small></button>}
@@ -939,7 +941,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                   <small>{episodeNumber !== undefined ? `${episodeNumber}${episodeCount ? ` / ${episodeCount}` : ""}` : `${episodeLabel || ""}${episodeCount ? ` / ${episodeCount}` : ""}`}</small>
                 </div>
               )}
-              {!preview && !clean && !fs && !controlsLocked && (title || onBack) && <header className="hg-watch-heading"
+              {!isTV && !preview && !clean && !fs && !controlsLocked && (title || onBack) && <header className="hg-watch-heading"
                 onMouseDown={e=>{if(isDesktop&&e.button===0&&!(e.target as HTMLElement).closest("button,input,select,a")){e.preventDefault();const win=getCurrentWindow();void (e.detail===2?win.toggleMaximize():win.startDragging()).catch(()=>{});}}}>
                 {onBack&&<button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}
                 <div className="hg-watch-title"><h1>{title}</h1><p title={episodeLabel || undefined}>{episodeLabel ? `${episodeLabel}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</p></div>
@@ -952,7 +954,15 @@ export default function Feed({media, position, active=true, preparing=false, err
       </div>
 
       {/* 桌面控制条 */}
-      {!preview && (isDesktop || (!fs && !clean)) && (
+      {isTV && !compact && <TvPlayer preview={preview} active={active && !panel} title={title} author={author}
+          description={description} score={score} previewBadge={previewBadge} episodeLabel={episodeLabel} episodeCount={episodeCount}
+          time={time} duration={duration} paused={paused} toggle={togglePlayback} muted={preview?previewMuted:muted}
+          mute={preview?()=>setPreviewMuted(m=>!m):toggleMute} onWatchFull={onWatchFull} showDetails={showDetails}
+          onFavorite={onFavorite} favorite={favorite} go={go} onPrevious={onPrevious} onNext={onNext}
+          onPreviousEpisode={onPreviousEpisode} onNextEpisode={onNextEpisode}
+          episodes={panels.episodes?()=>setPanel("episodes"):undefined} options={()=>setPanel("more")}
+          seek={target=>{videoRef.current?.seek(target,"tv_remote");setTime(target);}}/>}
+      {!preview && (!isTV || compact) && (isDesktop || (!fs && !clean)) && (
         <PlayerControls
           paused={paused} time={time} duration={duration} buffered={buffered} rate={rate}
           muted={muted || volume === 0} volume={volume} theater={theater} fullscreen={fullscreen}

@@ -22,7 +22,7 @@ const formatBytes = (n: number) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2
 
 export default function Offline({ onBack }: { onBack: () => void }) {
   const { push, stack } = useStore();
-  const visible = stack.at(-1)?.kind === "offline";
+  const visible = stack[stack.length-1]?.kind === "offline";
   const [loadError, setLoadError] = useState("");
   const [data, setData] = useState<OfflineState | null>(null);
   const [error, setError] = useState("");

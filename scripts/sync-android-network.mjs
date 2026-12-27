@@ -38,5 +38,6 @@ if (existsSync(manifest)) {
     xml = xml.replace("</application>", '    <activity android:name=".LoginWebViewActivity" android:exported="false" android:process=":hpp_login" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode" android:theme="@android:style/Theme.Material.Light.NoActionBar" />\n    </application>');
   }
   writeFileSync(manifest, xml);
+  await import("./android-tv.mjs");
   console.log("[android] 已同步应用内媒体回环网络配置");
 }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { platform } from "./environment";
+import { platform, isTV } from "./environment";
 import type { SourceStart } from "./plugins/sourceMatching";
 export type Tab = "home" | "category" | "search" | "profile";
 export type Theme = "dark" | "light";
@@ -9,7 +9,7 @@ export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "setting
 export type Page = PageInput & { key: string };
 function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; } }
 function useApplication() {
-  const [themePref, setThemePref] = useState<ThemePref>(() => { const v = read<string>("hpp.theme", "system"); return v === "light" || v === "dark" || v === "system" ? v : "system"; });
+  const [themePref, setThemePref] = useState<ThemePref>(() => { const v = read<string>("hpp.theme", isTV ? "dark" : "system"); return v === "light" || v === "dark" || v === "system" ? v : "system"; });
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -22,7 +22,7 @@ function useApplication() {
   const [cardColumns, setCardColumns] = useState<number>(() => { const value = read<number>("hpp.cardColumns", 0); return [4, 5, 6, 7, 8].includes(value) ? value : 0; });
   const [tabIcons, setTabIcons] = useState(() => read<boolean>("hpp.tabIcons", false) === true);
   const [tab, setTabRaw] = useState<Tab>(startPage), [stack, setStack] = useState<Page[]>([]);
-  const [muteOnStartup, setMuteOnStartup] = useState(() => read<boolean>("hpp.startMuted", true) !== false);
+  const [muteOnStartup, setMuteOnStartup] = useState(() => read<boolean>("hpp.startMuted", !isTV) !== false);
   const [volume, setVolume] = useState(() => { const v = read("hpp.volume", 0.7); return typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7; });
   const [watching, setWatching] = useState(false);
   const [muted, setMuted] = useState(muteOnStartup);

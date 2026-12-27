@@ -1,0 +1,60 @@
+.tv { --sat:22px!important; --sab:24px!important; --tv-accent:#80e4ff; font-size:18px; }
+.tv .tv-nav { position:absolute;top:0;left:0;right:0;height:90px;padding:0 4vw;display:flex;align-items:center;z-index:36;color:var(--p-on);background:var(--p-bg) }
+.tv .tv-nav.over-video { color:#fff;background:#080f1b }
+.tv .tv-nav strong { display:flex;align-items:center;margin-right:3vw;font-size:27px;letter-spacing:-1px }
+.tv .tv-nav strong svg { margin-right:10px }
+.tv .tv-nav button,.tv .tv-actions button { border:0;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;font-size:19px;font-weight:600;min-height:48px;padding:0 1.3vw;white-space:nowrap }
+.tv .tv-nav button { color:inherit;opacity:.8 }
+.tv .tv-nav button[aria-current] { background:#63cdfd2b;color:var(--p-primary);opacity:1 }
+.tv .tv-nav.over-video button[aria-current] { color:#91e2ff }
+.tv-spacer { flex:1 }
+.tv .tv-nav svg,.tv .tv-actions svg { margin-right:8px;flex-shrink:0 }
+.tv .tv-nav button+button,.tv .tv-actions button+button { margin-left:10px }
+.tv .tv-page { top:90px!important }
+.tv .tv-hero { position:absolute;inset:auto 0 0;left:0;right:0;bottom:0;z-index:20;padding:145px 4.5vw 6vh;background:linear-gradient(transparent,rgba(3,9,19,.74) 46%,#050a14fa) }
+.tv .tv-hero h1 { font-size:40px;line-height:1.25;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:8px 0;color:#fff }
+.tv .tv-hero p { color:#dae3ee;max-width:70%;font-size:18px;line-height:1.55;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2 }
+.tv .tv-meta { display:flex;align-items:center;color:#c5d8ee;font-size:17px }
+.tv .tv-meta>* { margin-right:18px }
+.tv .tv-meta b { color:#fbd78a }
+.tv .tv-actions { display:flex;align-items:center;color:white;margin-top:24px }
+.tv .tv-actions button { background:#243345e6;color:#fff;min-height:52px;border:1px solid #ffffff29 }
+.tv .tv-actions button.tv-primary { background:#90e4ff;color:#082334;padding:0 28px }
+.tv .tv-playback { position:absolute;left:0;top:0;bottom:0;right:0;color:white;z-index:17;pointer-events:none }
+.tv .tv-stage { position:absolute;top:0;bottom:0;left:0;right:0;width:100%;height:100%;background:transparent;border:0;outline:none!important;pointer-events:auto }
+.tv .tv-hud { position:absolute;bottom:0;left:0;right:0;padding:100px 5vw 5vh;background:linear-gradient(transparent,#030815ed 55%);transition:opacity .15s }
+.tv .quiet .tv-hud { opacity:0 }
+.tv .tv-hud h2 { font-size:28px;font-weight:700;white-space:nowrap;text-overflow:ellipsis;overflow:hidden }
+.tv .tv-hud small { color:#d5deeb;font-size:17px;margin-left:12px }
+.tv .tv-hud .tv-actions {pointer-events:auto}
+.tv .tv-progress { display:flex;align-items:center;margin-top:14px;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums }
+.tv .tv-progress>svg {margin-right:14px}
+.tv .tv-progress>div { flex:1;height:6px;border-radius:6px;background:#ffffff55;margin:0 18px }
+.tv .tv-progress i { display:block;height:100%;border-radius:6px;background:#68d8ff }
+.tv .hg-player-sheet { height:76vh;max-height:88vh;padding:0 4vw 24px }
+.tv .hg-sheet-handle { display:none!important }
+.tv .hg-detail-sheet { width:min(900px,90vw);height:88vh;max-height:88vh }
+.tv .hg-detail-heading { padding-top:16px }
+.tv .hg-detail-sheet button,.tv .hg-player-sheet button,.tv .hpp-page button,.tv .hpp-page input,.tv .hpp-page select { font-size:17px;min-height:39px }
+.tv .legacy-panel-heading h2,.tv .hpp-page h2 { font-size:23px }
+.tv .hpp-page .legacy-row-card { min-width:142px }
+.tv .refined-mobile .library-history .hpp-local-entry .hpp-poster { padding-top:0;height:72px;width:48px }
+.tv .refined-mobile .library-tracking-card .hpp-poster { padding-top:0;height:90px;width:60px }
+.tv .library-history .hpp-local-entry p,.tv .refined-mobile .library-plugin-entry small,.tv .hpp-page .legacy-row-card>div:nth-child(3) { font-size:15px;line-height:1.35 }
+.tv .refined-mobile .library-plugin-entry strong,.tv .hpp-page .legacy-row-card>div:nth-child(2),.tv .hpp-page .legacy-search-poster strong,.tv .hpp-page .hpp-media-card strong,.tv .library-history h3 {font-size:17px;line-height:1.4}
+.tv .hpp-page .hpp-scroll,.tv .hpp-page .refined-search-scroll,.tv .legacy-panel-body { scroll-padding:24px }
+.tv button,.tv input,.tv summary,.tv a,.tv select,.tv [tabindex] { scroll-margin:12px }
+.tv :focus:not(.tv-stage) { outline:3px solid #96e7ff!important;outline-offset:-3px!important;box-shadow:0 0 0 2px #062638,0 0 22px #00aef055!important;opacity:1!important }
+.tv .tv-nav button:focus,.tv .tv-actions button:focus { background:#f5fbff!important;color:#062337!important;outline-offset:3px!important }
+.tv .tv-stage:focus~.tv-hud .tv-progress>div {height:8px}
+.tv .hpp-page button:focus {background-color:#236c97!important;color:#fff!important}
+.tv .hg-player-sheet .hg-episode-picker .hpp-episodes { grid-template-columns:repeat(6,minmax(0,1fr));gap:12px }
+.tv .hg-player-sheet .hg-episode-picker .hpp-episodes button { min-height:55px;justify-content:center;align-items:center;font-size:18px }
+.tv .hg-player-sheet .hg-episode-picker .hpp-episodes small { font-size:13px }
+.tv .hpp-episodes button:focus {background:#bceeff!important;color:#0b2039!important}
+.tv .tv-hero button:focus,.tv .tv-nav button:focus { transform:scale(1.025) }
+@media(max-width:1050px){
+ .tv .tv-nav button,.tv .tv-actions button{font-size:16px;padding:0 11px}
+ .tv .tv-nav button svg,.tv .tv-hud small:last-child{display:none}
+ .tv .tv-hero h1{font-size:32px}
+}
