@@ -1,4 +1,5 @@
-import { isMobile } from "../environment";
+import ConfirmDelete from "../components/ConfirmDelete";
+import { isMobile, isTV } from "../environment";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHost } from "./HostContext";
 import { pluginError, type InstalledPlugin } from "./client";
@@ -244,15 +245,19 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
   const [warnings,setWarnings]=useState<Record<string,string>>({});
   const [viewMode,setViewMode]=useState<"grid"|"detail">("grid");
   const { stack, tab: currentTab } = useStore();
+  const [editing,setEditing]=useState(false);
+  const [manageHistory,setManageHistory]=useState(false),[confirmClear,setConfirmClear]=useState(false);
   const [showScope,setShowScope]=useState(false),inputRef=useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (currentTab !== "search" || stack.length || (!choice && !showScope)) return;
+    if (currentTab !== "search" || stack.length || (!choice && !showScope && !editing && !manageHistory)) return;
     return registerBackHandler(() => {
-      if (showScope) setShowScope(false);
+      if (editing) {setEditing(false);inputRef.current?.blur();}
+      else if (manageHistory) setManageHistory(false);
+      else if (showScope) setShowScope(false);
       else setChoice(null);
       return true;
     }, 10);
-  }, [currentTab, choice, showScope, stack.length]);
+  }, [currentTab, choice, showScope, editing, manageHistory, stack.length]);
   const [history,setHistory]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem("hpp.searchHistory")||"[]");return Array.isArray(saved)?[...new Set<string>(saved.filter((v:unknown):v is string=>typeof v==="string"&&!!v.trim()))].slice(0,20):[];}catch{return [];}});
   useEffect(()=>{try{localStorage.setItem("hpp.searchHistory",JSON.stringify(history));}catch{/* Search remains usable if storage is unavailable. */}},[history]);
   useEffect(()=>{if(!isMobile)inputRef.current?.focus();},[]);
@@ -302,7 +307,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
     }
     finally{if(locks.current.get(p.meta.id)===n)locks.current.delete(p.meta.id);if(n===epoch.current)setBusy(old=>({...old,[p.meta.id]:false}));}
   };
-  const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setShowScope(false);setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);for(const p of chosen)void load(p,q,n);};
+  const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setManageHistory(false);setShowScope(false);setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);for(const p of chosen)void load(p,q,n);};
   useEffect(()=>{if(submitted)search(submitted);},[JSON.stringify(values)]);
   const hits=chosen.flatMap(p=>(pages[p.meta.id]?.items||[]).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
   const visibleGroups=tab==="all"?groups:hits.filter(h=>h.pluginId===tab).map(h=>[h]);
@@ -315,7 +320,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
   if (searchFailureCount) failureLabels.push(`${searchFailureCount} 个来源搜索失败`);
   if (pageFailureCount) failureLabels.push(`${pageFailureCount} 个来源加载下一页失败`);
   const loading=activeSources.some(p=>busy[p.meta.id]);
-  const clear=()=>{request.cancelAll();suggestRequest.cancelAll();epoch.current++;setQuery("");setSubmitted("");setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);inputRef.current?.focus();};
+  const clear=()=>{request.cancelAll();suggestRequest.cancelAll();epoch.current++;setQuery("");setSubmitted("");setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);if(!isTV)inputRef.current?.focus();};
   const openGroup=(group:SearchHit[])=>{
     if(group.length>1){setShowScope(false);setChoice(group);}
     else open(group[0].pluginId,group[0].item.id);
@@ -325,9 +330,11 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
     <div className="refined-search-console shrink-0 px-4 pb-3 flex items-center gap-2.5" style={{paddingTop:"calc(var(--sat, 0px) + 12px)"}}>
       <form className="hpp-search legacy-search-form flex-1 flex items-center gap-2 h-11 rounded-(--r-ctl) bg-s3 px-3.5 focus-within:bg-s4 transition-colors" onSubmit={e=>{e.preventDefault();search();inputRef.current?.blur();}}>
         <button type="submit" aria-label="搜索" disabled={!query.trim()||!chosen.length} className="text-mut shrink-0 pressable"><ISearch size={17}/></button>
-        <input ref={inputRef} aria-label="搜索所有插件" placeholder="搜索作品、作者、题材…" value={query} onChange={e=>e.target.value ? setQuery(e.target.value) : clear()} className="flex-1 min-w-0 bg-transparent text-[13.5px] text-on placeholder-dim outline-none"/>
+        {isTV&&!editing&&<button className="tv-search-field" type="button" onClick={()=>{setEditing(true);requestAnimationFrame(()=>inputRef.current?.focus());}}>
+          <ISearch size={25}/>{query||"搜索作品、作者、题材"}</button>}
+        <input ref={inputRef} hidden={isTV&&!editing} onBlur={isTV?()=>setEditing(false):undefined} aria-label="搜索所有插件" placeholder="搜索作品、作者、题材…" value={query} onChange={e=>e.target.value ? setQuery(e.target.value) : clear()} className="flex-1 min-w-0 bg-transparent text-[13.5px] text-on placeholder-dim outline-none"/>
         {query&&<button type="button" aria-label="清除搜索" onClick={clear} className="w-5 h-5 rounded-full bg-s4 flex items-center justify-center text-mut pressable"><IClose size={11}/></button>}
-        <button className="refined-search-submit" type="submit" disabled={!query.trim()||!chosen.length}>搜索片源</button>
+        <button className={isTV?"refined-search-submit tv-search-submit":"refined-search-submit"} type="submit" disabled={!query.trim()||!chosen.length}>{isTV?"搜索":"搜索片源"}</button>
       </form>
       <button type="button" aria-label="搜索来源与筛选" aria-expanded={showScope} onClick={()=>setShowScope(v=>!v)} className="w-11 h-11 shrink-0 rounded-(--r-sm) flex items-center justify-center bg-primary text-on-primary pressable elev-2"><ISettings size={19}/></button>
     </div>
@@ -338,12 +345,16 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
       {!!suggest.length&&query!==submitted&&<div className="flex flex-wrap gap-2 mb-3" aria-label="搜索建议">{suggest.map(s=><button className="px-3 h-8 rounded-(--r-ctl) bg-s3 text-xs text-on pressable" key={s} onClick={()=>search(s)}>{s}</button>)}</div>}
       {!submitted?<div className="refined-search-idle"><div className="refined-search-recents">
         {!!history.length&&<section className="mt-1 a-rise" aria-label="搜索历史">
-          <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-on">搜索历史</span><button onClick={()=>setHistory([])} className="text-[11px] text-dim pressable">清空</button></div>
-          <div className="flex flex-wrap gap-2 mt-2.5">{history.map(h=><span key={h} className="search-history-chip"><button type="button" onClick={()=>search(h)} className="search-history-term">{h}</button><button type="button" aria-label={`删除搜索历史 ${h}`} title="删除" onClick={()=>setHistory(old=>old.filter(x=>x!==h))} className="search-history-del"><IClose size={11}/></button></span>)}</div>
+          <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-on">搜索历史</span>{isTV?<div className="tv-history-tools">
+            <button aria-expanded={manageHistory} onClick={()=>setManageHistory(v=>!v)}>{manageHistory?"完成":"管理"}</button>
+            {manageHistory&&<button onClick={()=>setConfirmClear(true)}>清空搜索历史</button>}
+            {confirmClear&&<ConfirmDelete request={{title:"清空搜索历史？",description:"将移除本机保存的所有搜索词。",confirm:"清空",remove:()=>{setHistory([]);setManageHistory(false);setConfirmClear(false);}}} dismiss={()=>setConfirmClear(false)}/>}
+          </div>:<button onClick={()=>setHistory([])} className="text-[11px] text-dim pressable">清空</button>}</div>
+          <div className="flex flex-wrap gap-2 mt-2.5">{history.map(h=><span key={h} className="search-history-chip"><button type="button" onClick={()=>search(h)} className="search-history-term">{h}</button>{(!isTV||manageHistory)&&<button type="button" aria-label={`删除搜索历史 ${h}`} title="删除" onClick={()=>{setHistory(old=>old.filter(x=>x!==h));if(history.length===1)setManageHistory(false);}} className="search-history-del"><IClose size={isTV?18:11}/></button>}</span>)}</div>
         </section>}
-        {chosen.filter(p=>trending[p.meta.id]?.length).map(p=><section key={p.meta.id} className="mt-5 rounded-(--r-md) bg-s2 p-3.5 a-rise"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-[13px] font-semibold text-on/90"><IFireF size={15} className="text-primary"/>热门搜索</span><span className="text-[11px] text-mut">{p.meta.name}</span></div><div className="flex flex-wrap gap-2 mt-3">{trending[p.meta.id].map(s=><button key={s} onClick={()=>search(s)} className="px-3 h-7 rounded-(--r-ctl) bg-s3 text-[12px] text-on/85 pressable">{s}</button>)}</div></section>)}
+        {chosen.filter(p=>trending[p.meta.id]?.length).map(p=><section key={p.meta.id} aria-label="热门搜索" className="mt-5 rounded-(--r-md) bg-s2 p-3.5 a-rise"><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-[13px] font-semibold text-on/90"><IFireF size={15} className="text-primary"/>热门搜索</span><span className="text-[11px] text-mut">{p.meta.name}</span></div><div className="flex flex-wrap gap-2 mt-3">{trending[p.meta.id].map(s=><button key={s} onClick={()=>search(s)} className="px-3 h-7 rounded-(--r-ctl) bg-s3 text-[12px] text-on/85 pressable">{s}</button>)}</div></section>)}
         </div><aside className="refined-search-sources"><div className="refined-section-heading"><h2>参与搜索的来源</h2><button onClick={manage}>管理插件<IChevR size={14}/></button></div><div className="refined-source-list">{chosen.map(p=><div className="refined-source-row" key={p.meta.id}><span className="refined-glyph">{p.meta.name.slice(0,1)}</span><span><strong>{p.meta.name}</strong><small>v{p.meta.version}</small></span><span className="refined-source-check">✓</span></div>)}</div>
-        {!available.length?<EmptySources manage={manage}/>:<p className="text-[11.5px] text-dim leading-relaxed mt-6">{chosen.length?"输入关键词后按回车搜索，也可以点搜索历史或热门词直接查看。":"请在右上角选择搜索片源。"}</p>}
+        {!available.length?<EmptySources manage={manage}/>:<p className="text-[11.5px] text-dim leading-relaxed mt-6">{chosen.length?isTV?"按确认键输入关键词，或直接选择历史与热搜。":"输入关键词后按回车搜索，也可以点搜索历史或热门词直接查看。":"请在右上角选择搜索片源。"}</p>}
       </aside></div>:<>
         {chosen.length>1&&<nav className="legacy-search-tabs flex gap-2 overflow-x-auto pb-2" aria-label="搜索结果来源"><button aria-pressed={tab==="all"} className={tab==="all"?"selected":""} onClick={()=>{setTab("all");setChoice(null);}}>全部</button>{chosen.map(p=><button key={p.meta.id} aria-pressed={tab===p.meta.id} className={tab===p.meta.id?"selected":""} onClick={()=>{setTab(p.meta.id);setChoice(null);}}>{p.meta.name}{busy[p.meta.id]?" · 加载中":` · ${pages[p.meta.id]?.items.length||0}`}</button>)}</nav>}
         <div className="refined-results-toolbar"><div className="text-[11.5px] text-mut mt-1 mb-2.5" aria-live="polite">「{submitted}」共 <span className="text-primary font-bold">{visibleGroups.length}</span> 条结果{loading?" · 搜索中…":""}</div><div className="refined-view-toggle" aria-label="结果显示方式"><button aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")}>海报网格</button><button aria-pressed={viewMode==="detail"} onClick={()=>setViewMode("detail")}>详细卡片</button></div></div>

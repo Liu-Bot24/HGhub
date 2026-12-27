@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { checkAppUpdate, type AppRelease } from "../appUpdates";
 import { useStore, type Tab } from "../store";
-import { APP_VERSION, isMobile } from "../environment";
+import { APP_VERSION, isMobile, isTV } from "../environment";
 import { useHost } from "./HostContext";
 import { BrowseFrame, Notice } from "./BrowsePages";
 import { pluginError } from "./client";
@@ -43,7 +43,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
       <Section title="外观"><Setting icon={app.theme==="dark"?<IMoon size={16}/>:<ISun size={16}/>} title="外观" description="切换应用的深色与浅色外观"><select className="settings-select" aria-label="外观" value={app.themePref} onChange={e=>app.setTheme(e.target.value as "dark"|"light"|"system")}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></Setting>
         <Setting icon={<IGrid size={16}/>} title="每行卡片数"><select className="settings-select" aria-label="每行卡片数" value={app.cardColumns} onChange={e=>app.setCardColumns(Number(e.target.value))}><option value={0}>自动</option>{[4,5,6,7,8].map(n=><option value={n} key={n}>{n}</option>)}</select></Setting>
         <Setting icon={<IGrid size={16}/>} title="启动后打开"><select className="settings-select" aria-label="启动后打开" value={app.startPage} onChange={e=>app.setStartPage(e.target.value as Tab)}><option value="home">首页</option><option value="search">搜索</option><option value="category">分类</option><option value="profile">我的</option></select></Setting>
-        {isMobile&&<Setting icon={<IPhone size={16}/>} title="底部导航显示图标" description="关闭时仅显示文字"><Toggle label="底部导航显示图标" on={app.tabIcons} onChange={app.setTabIcons}/></Setting>}
+        {isMobile&&!isTV&&<Setting icon={<IPhone size={16}/>} title="底部导航显示图标" description="关闭时仅显示文字"><Toggle label="底部导航显示图标" on={app.tabIcons} onChange={app.setTabIcons}/></Setting>}
       </Section>
       <Section title="插件与内容">
         <Setting icon={<IRefresh size={16}/>} title="启动时自动检查插件更新" description="同一地址的自动检查至少间隔 24 小时"><Toggle label="启动时自动检查插件更新" on={host.updates.policy.checkOnStartup} disabled={clearing} onChange={checkOnStartup=>void updatePolicy({checkOnStartup})}/></Setting>

@@ -22,7 +22,7 @@ import "./plugins/legacy-adapter.css";
 import "./plugins/watch-experience.css";
 import "./plugins/refined-pages.css";
 import "./plugins/source-tags.css";
-import { TvNav, useTvFocus } from "./tv/Remote";
+import { TvNav, useTvFocus, tvBack, tvBackToRail } from "./tv/Remote";
 import "./tv/tv.css";
 import ImmersiveHome from "./plugins/ImmersiveHome";
 import { listenForBackSwipe, runBack } from "./back";
@@ -32,7 +32,7 @@ export default function App() { return <HostProvider><Application/></HostProvide
 function Application() {
   const app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
   const backRef=useRef<(allowExit?:boolean)=>void>(()=>{});
-  backRef.current=(allowExit=false)=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else if(allowExit) void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
+  backRef.current=(allowExit=false)=>{if(isTV && tvBack())return;if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(isTV && tvBackToRail())return;else if(app.tab!=="home")app.setTab("home");else if(allowExit) void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
   useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current(true)).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
   useEffect(() => {
     if (app.platform === "ios") return listenForBackSwipe(() => backRef.current());
@@ -90,7 +90,7 @@ function Application() {
       {showTab("category", <PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>)}
       {showTab("search", <PluginSearch open={open} manage={manage}/>)}
       {showTab("profile", <LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/> )}
-      {app.stack.map((page,i)=><div key={page.key} className={`absolute inset-0 ${page.kind==="media"||page.kind==="offline-play"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&(top?.kind==="media"||top?.kind==="offline-play")&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
+      {app.stack.map((page,i)=><div key={page.key} inert={isTV && i!==app.stack.length-1} className={`absolute inset-0 ${page.kind==="media"||page.kind==="offline-play"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&(top?.kind==="media"||top?.kind==="offline-play")&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
         {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="offline"?<Offline onBack={app.pop}/>:page.kind==="offline-play"?<OfflinePlayer initialKey={page.jobKey} active={i===app.stack.length-1} onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} openDetail={page.openDetail} onBack={app.pop} manage={manage} active={i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
       </div>)}
       <div className="hpp-messages" style={{bottom:showBar ? bottom : undefined}}>

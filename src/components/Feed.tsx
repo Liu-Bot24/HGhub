@@ -365,7 +365,7 @@ export default function Feed({media, position, active=true, preparing=false, err
       <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{const v=Number(e.target.value); setMuted(v===0);setVolume(v);}}/></label>
       {!isTV&&<><button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
       <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button></>}
-      <details><summary>操作说明</summary><p>{isTV ? "确认键播放或暂停，左右快退或快进 10 秒，上下显示操作栏，返回键关闭面板或退出播放。" : isDesktop ? "滚轮 / ↑↓ 切换上一集或下一集 · 空格 播放/暂停 · ← → 快退/快进 · M 静音 · S 收藏 · D 离线缓存 · I 详情 · F 全屏 · E 选集 · C 评论" : "单击显示/隐藏控制 · 双击播放/暂停 · 上下滑动切换分集 · 横滑调整进度 · 长按临时倍速 · 双指缩放后单指移动画面"}</p></details>
+      <details><summary>操作说明</summary><p>{isTV ? "确认键播放或暂停，左右快退或快进 10 秒，上键选集，下键打开操作栏，返回键逐级退出。" : isDesktop ? "滚轮 / ↑↓ 切换上一集或下一集 · 空格 播放/暂停 · ← → 快退/快进 · M 静音 · S 收藏 · D 离线缓存 · I 详情 · F 全屏 · E 选集 · C 评论" : "单击显示/隐藏控制 · 双击播放/暂停 · 上下滑动切换分集 · 横滑调整进度 · 长按临时倍速 · 双指缩放后单指移动画面"}</p></details>
       {onBack&&<button onClick={onBack}><IBack size={19}/>退出播放</button>}
     </div> : panels[panel]}
     {panel==="playback"&&media?.playback.subtitles?.some(t=>t.format==="vtt")&&<label className="flex flex-col gap-2 mt-4">字幕<select aria-label="字幕" value={subtitle} onChange={e=>{const n=Number(e.target.value);setSubtitle(n);const v=videoRef.current?.el();if(v)Array.from(v.textTracks).forEach((t,i)=>{t.mode=i===n?"showing":"disabled";});}}><option value={-1}>字幕关闭</option>{media.playback.subtitles.filter(t=>t.format==="vtt").map((t,i)=><option key={t.url} value={i}>{t.label||t.language||`字幕 ${i+1}`}</option>)}</select></label>}
@@ -643,6 +643,8 @@ export default function Feed({media, position, active=true, preparing=false, err
     } catch { toast("画中画开启失败", "info"); }
   };
 
+  const tvPreview = isTV && preview && !compact;
+  const verticalPreview = tvPreview && isPortraitVideo;
   const canFitPortrait = !isDesktop && !preview && isPortraitVideo;
   const canFitLandscape = !isDesktop && !preview && isLandscapeVideo;
   const canToggleFit = canFitPortrait || canFitLandscape;
@@ -674,7 +676,7 @@ export default function Feed({media, position, active=true, preparing=false, err
     <div
       ref={surfaceRef}
       style={{touchAction:!isDesktop&&!panel?(compact&&!zoomed?'pan-y':'none'):undefined,transform:swipe.offset ? 'translate3d(0,' + swipe.offset + 'px,0)' : undefined,transition:swipe.settling?'transform 220ms cubic-bezier(.2,.7,.2,1)':'none'}}
-      className={`hg-player-ui mode-${mode} ${compact ? "hg-inline" : ""} absolute inset-0 overflow-hidden bg-black player-root ${controlsLocked ? "is-locked" : ""} ${isDesktop ? "player-surface" : ""} ${theater ? "is-theater" : ""} ${!preview && isDesktop && idle && !paused && !panel ? "is-idle" : ""}`}
+      className={`hg-player-ui mode-${mode} ${verticalPreview ? "tv-vertical" : ""} ${compact ? "hg-inline" : ""} absolute inset-0 overflow-hidden bg-black player-root ${controlsLocked ? "is-locked" : ""} ${isDesktop ? "player-surface" : ""} ${theater ? "is-theater" : ""} ${!preview && isDesktop && idle && !paused && !panel ? "is-idle" : ""}`}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}
       onPointerDownCapture={autoHideMobile ? stopIdleTimer : undefined}
       onPointerUpCapture={restartMobileTimer} onPointerCancelCapture={restartMobileTimer} onBlurCapture={restartMobileTimer}
@@ -689,8 +691,9 @@ export default function Feed({media, position, active=true, preparing=false, err
       )}
 
       <div ref={boxRef}
-        className="absolute inset-y-0 left-0 overflow-hidden"
-        style={{ right: isDesktop && panel ? 372 : 0, transition: "right .3s cubic-bezier(.2,0,0,1)" }}>
+        className={"absolute inset-y-0 left-0 overflow-hidden"+(tvPreview?" tv-preview-frame":"")}
+        style={{ right: isDesktop && panel ? 372 : 0, transition: "right .3s cubic-bezier(.2,0,0,1)",
+          ...(verticalPreview?{width:(90*vsize.w/vsize.h)+"vh"}:{}) }}>
         {[playKey].map((vid) => {
           const isActive = true;
           return (
@@ -757,7 +760,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
                         <span>视频暂时无法加载</span>
                         <span className="text-[10.5px] hg-ink-4 max-w-[240px] text-center break-all">{error || err}</span>
-                        <button className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
+                        <button className="tv-retry px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
                           onClick={() => { setErr(""); onRetry?.(); }}>
                           重新加载
                         </button>
@@ -874,7 +877,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                   <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
                     <span>视频暂时无法加载</span>
                     <span className="text-[10.5px] hg-ink-4 max-w-[240px] text-center break-all">{error || err}</span>
-                    <button className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
+                    <button className="tv-retry px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
                       onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
                       重新加载
                     </button>
@@ -958,7 +961,7 @@ export default function Feed({media, position, active=true, preparing=false, err
           description={description} score={score} previewBadge={previewBadge} episodeLabel={episodeLabel} episodeCount={episodeCount}
           time={time} duration={duration} paused={paused} toggle={togglePlayback} muted={preview?previewMuted:muted}
           mute={preview?()=>setPreviewMuted(m=>!m):toggleMute} onWatchFull={onWatchFull} showDetails={showDetails}
-          onFavorite={onFavorite} favorite={favorite} go={go} onPrevious={onPrevious} onNext={onNext}
+          onFavorite={onFavorite} onCache={onCache} favorite={favorite} go={go} onPrevious={onPrevious} onNext={onNext}
           onPreviousEpisode={onPreviousEpisode} onNextEpisode={onNextEpisode}
           episodes={panels.episodes?()=>setPanel("episodes"):undefined} options={()=>setPanel("more")}
           seek={target=>{videoRef.current?.seek(target,"tv_remote");setTime(target);}}/>}
